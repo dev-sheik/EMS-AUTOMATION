@@ -4,6 +4,7 @@ import { LoginPage } from '../pages/LoginPage';
 import { ProgrammesBranchesPage } from '../pages/setup/ProgrammesBranchesPage';
 import { InstitutionSettingsPage } from '../pages/setup/InstitutionSettingsPage';
 import { NonLetterGradeClassesPage } from '../pages/setup/NonLetterGradeClassesPage';
+import { SemesterGradeSchemePage } from '../pages/setup/SemesterGradeSchemePage';
 import { StudentsPage } from '../pages/setup/StudentsPage';
 import { SubjectsPage } from '../pages/setup/SubjectsPage';
 
@@ -15,6 +16,7 @@ type Pages = {
   studentsPage: StudentsPage;
   institutionSettingsPage: InstitutionSettingsPage;
   nonLetterGradesPage: NonLetterGradeClassesPage;
+  semesterGradesPage: SemesterGradeSchemePage;
 };
 
 /** Injects page objects into tests so specs never call `new XPage()` themselves. */
@@ -26,6 +28,7 @@ export const test = base.extend<Pages>({
   studentsPage: async ({ page }, use) => use(new StudentsPage(page)),
   institutionSettingsPage: async ({ page }, use) => use(new InstitutionSettingsPage(page)),
   nonLetterGradesPage: async ({ page }, use) => use(new NonLetterGradeClassesPage(page)),
+  semesterGradesPage: async ({ page }, use) => use(new SemesterGradeSchemePage(page)),
 });
 
 export { expect };
