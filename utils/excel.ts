@@ -56,3 +56,18 @@ export async function readAllCellText(file: string): Promise<string[]> {
   workbook.eachSheet((sheet) => sheet.eachRow((row) => row.eachCell((cell) => texts.push(String(cell.text)))));
   return texts;
 }
+
+/** Writes a staff-import workbook (Name is the only required column) and returns its path. */
+export async function writeStaffImport(
+  fileName: string,
+  staff: readonly { name: string; code: string; category: string; gender: string; department?: string; loginId: string }[],
+): Promise<string> {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Staff');
+  sheet.addRow(['Name', 'Code', 'Category', 'Gender', 'Department', 'Login ID']);
+  for (const s of staff) sheet.addRow([s.name, s.code, s.category, s.gender, s.department ?? '', s.loginId]);
+  fs.mkdirSync(GENERATED, { recursive: true });
+  const file = path.join(GENERATED, fileName);
+  await workbook.xlsx.writeFile(file);
+  return file;
+}

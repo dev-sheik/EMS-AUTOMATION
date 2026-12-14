@@ -6,3 +6,4 @@ export * from './setup/students.data';
 export * from './setup/non-letter-grades.data';
 export * from './setup/semester-grades.data';
 export * from './setup/final-classification.data';
+export * from './setup/staff.data';
