@@ -9,10 +9,11 @@ export default defineConfig({
   globalSetup: require.resolve('./global/global-setup'),
   globalTeardown: require.resolve('./global/global-teardown'),
 
-  fullyParallel: true,
+  // Modules share one EMS data set (batch 2022), so tests run one at a time, in order.
+  fullyParallel: false,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
-  workers: isCI ? 4 : undefined,
+  workers: 1,
   timeout: 60_000,
   expect: { timeout: env.timeouts.expect },
 
@@ -55,15 +56,10 @@ export default defineConfig({
       testDir: './tests/ui',
       use: { ...devices['Desktop Safari'] },
     },
-    {
-      name: 'e2e',
-      testDir: './tests/e2e',
+    ...['setup', 'exam-preparation', 'results', 'reports', 'full-flow'].map((name) => ({
+      name,
+      testDir: `./tests/${name}`,
       use: { ...devices['Desktop Chrome'] },
-    },
-    {
-      name: 'api',
-      testDir: './tests/api',
-      use: { baseURL: env.apiURL },
-    },
+    })),
   ],
 });
