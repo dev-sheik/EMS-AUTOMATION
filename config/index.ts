@@ -18,12 +18,20 @@ if (!configs[envName]) {
   throw new Error(`Unknown TEST_ENV "${envName}". Valid: ${Object.keys(configs).join(', ')}`);
 }
 
-export const env: EnvConfig = configs[envName];
+const base = configs[envName];
+
+export const env: EnvConfig = {
+  ...base,
+  baseURL: process.env.EMS_BASE_URL || base.baseURL,
+  apiURL: process.env.EMS_API_URL || base.apiURL,
+};
+
+/** Fixed batch year used by every automated data set (see the idempotent "ensure" rule). */
+export const BATCH_YEAR = 2022;
 
 /** Secrets come only from environment variables, never from source. */
 export const credentials = {
-  standardUser: process.env.STANDARD_USER ?? '',
-  standardPassword: process.env.STANDARD_PASSWORD ?? '',
-  lockedUser: process.env.LOCKED_USER ?? '',
+  adminLogin: process.env.ADMIN_LOGIN || 'admin',
+  adminPassword: process.env.ADMIN_PASSWORD ?? '',
   apiToken: process.env.API_TOKEN ?? '',
 };

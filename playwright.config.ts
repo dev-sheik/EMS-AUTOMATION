@@ -28,7 +28,6 @@ export default defineConfig({
     baseURL: env.baseURL,
     actionTimeout: env.timeouts.action,
     navigationTimeout: env.timeouts.navigation,
-    testIdAttribute: 'data-test',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',

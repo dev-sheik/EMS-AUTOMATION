@@ -2,27 +2,30 @@ import { Locator, Page, expect } from '@playwright/test';
 import { BasePage } from './BasePage';
 
 export class LoginPage extends BasePage {
-  readonly path = '/';
-  readonly username: Locator;
+  readonly path = '/login';
+  readonly heading: Locator;
+  readonly loginId: Locator;
   readonly password: Locator;
-  readonly loginButton: Locator;
+  readonly signInButton: Locator;
   readonly errorMessage: Locator;
 
   constructor(page: Page) {
     super(page);
-    this.username = page.getByTestId('username');
-    this.password = page.getByTestId('password');
-    this.loginButton = page.getByTestId('login-button');
-    this.errorMessage = page.getByTestId('error');
+    this.heading = page.getByRole('heading', { name: 'Examination Management System' });
+    this.loginId = page.getByLabel('Login ID');
+    this.password = page.getByLabel('Password');
+    this.signInButton = page.getByRole('button', { name: 'Sign in' });
+    this.errorMessage = page.getByRole('alert');
   }
 
-  async login(user: string, pass: string): Promise<void> {
-    await this.username.fill(user);
-    await this.password.fill(pass);
-    await this.loginButton.click();
+  async login(loginId: string, password: string): Promise<void> {
+    await this.loginId.fill(loginId);
+    await this.password.fill(password);
+    await this.signInButton.click();
   }
 
-  async expectError(text: string | RegExp): Promise<void> {
-    await expect(this.errorMessage).toContainText(text);
+  async expectLoaded(): Promise<void> {
+    await expect(this.heading).toBeVisible();
+    await expect(this.signInButton).toBeVisible();
   }
 }

@@ -4,13 +4,13 @@ import { credentials } from '../../config';
 test.describe('Smoke', () => {
   test('login page is reachable', async ({ loginPage }) => {
     await loginPage.goto();
-    await expect(loginPage.loginButton).toBeVisible();
+    await loginPage.expectLoaded();
   });
 
-  test('user can log in and see products', async ({ loginPage, homePage }) => {
+  test('admin can sign in', async ({ loginPage, dashboardPage }) => {
     await loginPage.goto();
-    await loginPage.login(credentials.standardUser, credentials.standardPassword);
-    await homePage.expectLoaded();
-    await expect(homePage.products.rows).not.toHaveCount(0);
+    await loginPage.login(credentials.adminLogin, credentials.adminPassword);
+    await dashboardPage.expectLoaded(credentials.adminLogin);
+    await expect(loginPage.header.signOutButton).toBeVisible();
   });
 });

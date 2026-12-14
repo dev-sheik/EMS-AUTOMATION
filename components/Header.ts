@@ -1,24 +1,18 @@
 import { Locator, Page } from '@playwright/test';
 
+/** The EMS top bar and main menu, present on every signed-in screen. */
 export class Header {
-  readonly cartLink: Locator;
-  readonly cartBadge: Locator;
-  readonly menuButton: Locator;
-  readonly logoutLink: Locator;
+  readonly signOutButton: Locator;
+  readonly appearanceButton: Locator;
+  readonly mainMenu: Locator;
 
   constructor(page: Page) {
-    this.cartLink = page.getByTestId('shopping-cart-link');
-    this.cartBadge = page.getByTestId('shopping-cart-badge');
-    this.menuButton = page.getByRole('button', { name: 'Open Menu' });
-    this.logoutLink = page.getByTestId('logout-sidebar-link');
+    this.signOutButton = page.getByRole('button', { name: 'Sign out' });
+    this.appearanceButton = page.getByRole('button', { name: 'Appearance' });
+    this.mainMenu = page.getByRole('navigation', { name: 'Main menu' });
   }
 
-  async openCart(): Promise<void> {
-    await this.cartLink.click();
-  }
-
-  async logout(): Promise<void> {
-    await this.menuButton.click();
-    await this.logoutLink.click();
+  async signOut(): Promise<void> {
+    await this.signOutButton.click();
   }
 }
