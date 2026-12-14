@@ -1,0 +1,14 @@
+node_modules/
+.env
+auth/*.json
+!auth/.gitkeep
+reports/*
+!reports/.gitkeep
+test-results/*
+!test-results/.gitkeep
+playwright-report/
+blob-report/
+allure-results/
+allure-report/
+.DS_Store
+*.log
