@@ -12,3 +12,6 @@ allure-results/
 allure-report/
 .DS_Store
 *.log
+
+# Files the tests generate at run time
+test-data/generated/

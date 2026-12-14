@@ -14,7 +14,8 @@ export default defineConfig({
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
   workers: 1,
-  timeout: 60_000,
+  // Actions run at human speed (SLOW_MO), so a test needs far more time than a fast robot would.
+  timeout: 240_000,
   expect: { timeout: env.timeouts.expect },
 
   reporter: [
@@ -33,6 +34,11 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
     ignoreHTTPSErrors: true,
+    // One visible browser, slowed down like a person. HEADLESS=true and SLOW_MO=0 give a fast silent run.
+    headless: isCI || process.env.HEADLESS === 'true',
+    launchOptions: {
+      slowMo: Number(process.env.SLOW_MO ?? 700),
+    },
   },
 
   projects: [

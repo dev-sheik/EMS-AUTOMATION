@@ -1,5 +1,188 @@
-import { test } from '../../fixtures/auth.fixture';
+import path from 'path';
+import { test, expect } from '../../fixtures/auth.fixture';
+import type { BranchCode } from '../../test-data/batch-2022';
+import type { SubjectsPage } from '../../pages/setup/SubjectsPage';
+import { BATCH2022, subjectsOf } from '../../test-data/batch-2022';
+import { readAllCellText, writeSubjectImport } from '../../utils/excel';
+import { ensureProgrammes } from '../../utils/ensure/ensureProgrammes';
 
-test.describe('Subjects (SU-02)', () => {
-  test.fixme('to be automated', async () => {});
+const { year } = BATCH2022;
+const cse = subjectsOf('CSE');
+const ece = subjectsOf('ECE');
+const [cloud] = cse;
+
+// What this run has already created or verified, so later tests do not repeat it (and still work when run alone).
+const ensured = new Set<BranchCode>();
+let yearEnsured = false;
+
+async function ensureDataSet(subjectsPage: SubjectsPage): Promise<void> {
+  if (!yearEnsured) {
+    await subjectsPage.ensureYear();
+    yearEnsured = true;
+  }
+  for (const branch of ['CSE', 'ECE'] as const) {
+    if (ensured.has(branch)) continue;
+    await subjectsPage.ensureBranchSubjects(branch);
+    ensured.add(branch);
+  }
+}
+
+test.describe(`Subjects (SU-02), batch ${year}`, () => {
+  test.describe.configure({ mode: 'serial' });
+
+  test.beforeAll(async ({ sharedPage }) => {
+    // Subjects hang off the branches, so make sure Programmes & Branches is in place first.
+    await ensureProgrammes(sharedPage);
+  });
+
+  test('batch 2022 is on the Subjects screen (loaded by Excel import when it is the first subject)', async ({ subjectsPage }, testInfo) => {
+    const result = await subjectsPage.ensureYear();
+    yearEnsured = true;
+    testInfo.annotations.push({ type: 'ensure', description: `year ${year}: ${result}` });
+  });
+
+  test('CSE subjects exist with the right values (created, or verified when already there)', async ({ subjectsPage }, testInfo) => {
+    await subjectsPage.ensureYear();
+    yearEnsured = true;
+    const result = await subjectsPage.ensureBranchSubjects('CSE');
+    ensured.add('CSE');
+    testInfo.annotations.push({ type: 'ensure', description: JSON.stringify(result) });
+  });
+
+  test('ECE subjects exist with the right values (created, or verified when already there)', async ({ subjectsPage }, testInfo) => {
+    await subjectsPage.ensureYear();
+    yearEnsured = true;
+    const result = await subjectsPage.ensureBranchSubjects('ECE');
+    ensured.add('ECE');
+    testInfo.annotations.push({ type: 'ensure', description: JSON.stringify(result) });
+  });
+
+  test('the semester filter shows only that semester, and the list survives a reload', async ({ subjectsPage, page }) => {
+    await ensureDataSet(subjectsPage);
+    await page.reload();
+    await expect(page.getByText('Loading…')).toHaveCount(0);
+    await subjectsPage.show('CSE');
+
+    for (const subject of cse) await expect(subjectsPage.subjectButton(subject.code)).toBeVisible();
+
+    await subjectsPage.semesterFilter.selectOption('8');
+    await expect(subjectsPage.subjectButton('CS8001')).toBeVisible();
+    await expect(subjectsPage.subjectButton('CS7001')).toHaveCount(0);
+
+    await subjectsPage.semesterFilter.selectOption('7');
+    await expect(subjectsPage.subjectButton('CS7001')).toBeVisible();
+    await expect(subjectsPage.subjectButton('CS8001')).toHaveCount(0);
+  });
+
+  test('each branch lists only its own subjects', async ({ subjectsPage }) => {
+    await ensureDataSet(subjectsPage);
+    await subjectsPage.show('ECE');
+    for (const subject of ece) await expect(subjectsPage.subjectButton(subject.code)).toBeVisible();
+    for (const subject of cse) await expect(subjectsPage.subjectButton(subject.code)).toHaveCount(0);
+  });
+
+  test('a subject without a code, name or semester is refused', async ({ subjectsPage }) => {
+    await ensureDataSet(subjectsPage);
+    await subjectsPage.open();
+    await subjectsPage.show('CSE');
+
+    await subjectsPage.newSubjectButton.click();
+    await expect(subjectsPage.saveButton).toBeDisabled();
+    await subjectsPage.serial.fill('9');
+    await expect(subjectsPage.status).toHaveText('EDITING');
+    await subjectsPage.saveButton.click();
+
+    await expect(subjectsPage.alert).toContainText('Enter the semester number');
+    await expect(subjectsPage.alert).toContainText('Enter the subject code');
+    await expect(subjectsPage.alert).toContainText('Enter the subject name');
+  });
+
+  test('total marks must equal internal plus external', async ({ subjectsPage }) => {
+    await ensureDataSet(subjectsPage);
+    await subjectsPage.open();
+    await subjectsPage.show('CSE');
+
+    await subjectsPage.newSubjectButton.click();
+    await subjectsPage.fillForm({ ...cloud, code: 'CS7999', name: 'Mark check subject' });
+    await expect(subjectsPage.totalMax).toHaveValue('100');
+
+    await subjectsPage.totalMax.fill('90');
+    await subjectsPage.saveButton.click();
+    await expect(subjectsPage.alert).toContainText('Total maximum must equal the internal maximum plus the external maximum');
+    await expect(subjectsPage.status).toHaveText('EDITING');
+  });
+
+  test('a minimum above its maximum is refused', async ({ subjectsPage }) => {
+    await ensureDataSet(subjectsPage);
+    await subjectsPage.open();
+    await subjectsPage.show('CSE');
+
+    await subjectsPage.newSubjectButton.click();
+    await subjectsPage.fillForm({ ...cloud, code: 'CS7998', name: 'Minimum check subject' });
+    await subjectsPage.internalMin.fill('50');
+    await subjectsPage.saveButton.click();
+    await expect(subjectsPage.alert).toContainText('Internal: the minimum cannot be more than the maximum');
+  });
+
+  test('a subject code already used for this year and branch is refused', async ({ subjectsPage }) => {
+    await ensureDataSet(subjectsPage);
+    await subjectsPage.open();
+    await subjectsPage.show('CSE');
+
+    await subjectsPage.newSubjectButton.click();
+    await subjectsPage.fillForm({ ...cloud, name: 'Duplicate of Cloud Computing' });
+    await subjectsPage.saveButton.click();
+    await expect(subjectsPage.alert).toContainText('That subject code is already used for this academic year and branch.');
+  });
+
+  test('a subject can be cloned and the copy deleted, leaving the data as it was', async ({ subjectsPage }) => {
+    await ensureDataSet(subjectsPage);
+    await subjectsPage.open();
+    await subjectsPage.removeCopies('CSE');
+
+    await subjectsPage.subjectButton(cloud.code).click();
+    await subjectsPage.cloneButton.click();
+    await expect(subjectsPage.code).not.toHaveValue(cloud.code);
+    const copyCode = await subjectsPage.code.inputValue();
+    try {
+      await expect(subjectsPage.name).toHaveValue(`${cloud.name} (copy)`);
+      await expect(subjectsPage.subjectButton(copyCode)).toBeVisible();
+    } finally {
+      await subjectsPage.deleteSelected();
+    }
+    await expect(subjectsPage.subjectButton(copyCode)).toHaveCount(0);
+    await expect(subjectsPage.subjectButton(cloud.code)).toBeVisible();
+  });
+
+  test('importing a sheet whose subjects already exist is refused, and nothing is saved', async ({ subjectsPage }) => {
+    await ensureDataSet(subjectsPage);
+    await subjectsPage.open();
+
+    const file = await writeSubjectImport('subjects-2022-duplicate.xlsx', year, [cloud]);
+    await subjectsPage.openImportDialog();
+    await subjectsPage.chooseImportFile(file);
+
+    await expect(subjectsPage.importSummary).toContainText('1 of 1 rows have problems');
+    await expect(subjectsPage.importDialog).toContainText('This code is already saved for this year and branch.');
+    await expect(subjectsPage.importDialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+    await subjectsPage.closeImportDialog();
+  });
+
+  test('exporting a branch gives a workbook holding its subjects', async ({ subjectsPage }, testInfo) => {
+    await ensureDataSet(subjectsPage);
+    await subjectsPage.open();
+    await subjectsPage.show('CSE');
+
+    const download = await subjectsPage.exportBranch();
+    expect(download.suggestedFilename()).toMatch(new RegExp(`^subjects-${year}-.*\\.xlsx$`));
+
+    const file = path.join(testInfo.outputDir, download.suggestedFilename());
+    await download.saveAs(file);
+    const cells = await readAllCellText(file);
+    for (const subject of cse) {
+      expect(cells, `export should hold ${subject.code}`).toContain(subject.code);
+      expect(cells).toContain(subject.name);
+    }
+    for (const subject of ece) expect(cells).not.toContain(subject.code);
+  });
 });

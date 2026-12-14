@@ -4,7 +4,7 @@ import { Header } from '../components/Header';
 export abstract class BasePage {
   readonly header: Header;
 
-  protected constructor(protected readonly page: Page) {
+  protected constructor(readonly page: Page) {
     this.header = new Header(page);
   }
 
