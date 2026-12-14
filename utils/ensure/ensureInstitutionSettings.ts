@@ -1,0 +1,8 @@
+import { Page } from '@playwright/test';
+import { InstitutionSettingsPage } from '../../pages/setup/InstitutionSettingsPage';
+import type { EnsureResult } from '../../pages/setup/ProgrammesBranchesPage';
+
+/** Every Institution Settings group holds the batch-2022 data set. Needs no other module. */
+export async function ensureInstitutionSettings(page: Page): Promise<Record<string, EnsureResult>> {
+  return new InstitutionSettingsPage(page).ensureAll();
+}

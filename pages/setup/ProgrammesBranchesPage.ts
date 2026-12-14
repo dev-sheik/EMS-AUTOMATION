@@ -1,5 +1,5 @@
 import { Locator, Page, expect } from '@playwright/test';
-import { BATCH2022, LevelData, NodeData } from '../../test-data/batch-2022';
+import { BATCH2022, LevelData, NodeData } from '../../test-data';
 import { BasePage } from '../BasePage';
 
 export type EnsureResult = 'created' | 'verified';

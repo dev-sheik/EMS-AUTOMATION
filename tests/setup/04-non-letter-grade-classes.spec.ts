@@ -1,5 +1,147 @@
-import { test } from '../../fixtures/auth.fixture';
+import { test, expect } from '../../fixtures/auth.fixture';
+import { BATCH_YEAR } from '../../config';
+import { NON_LETTER_GRADES, TEMPORARY_NON_LETTER_GRADE as temporary } from '../../test-data';
 
-test.describe('Non-Letter Grade Classes (SU-04)', () => {
-  test.fixme('to be automated', async () => {});
+const [distinction] = NON_LETTER_GRADES;
+
+test.describe(`Non-Letter Grade Classes (SU-04), batch ${BATCH_YEAR}`, () => {
+  test.describe.configure({ mode: 'serial' });
+
+  for (const c of NON_LETTER_GRADES) {
+    test(`class ${c.code} "${c.description}" is ${c.result} (added, or verified when already there)`, async ({ nonLetterGradesPage: grades }, testInfo) => {
+      const result = await grades.ensureClass(c);
+      testInfo.annotations.push({ type: 'ensure', description: `${c.code} ${c.description}: ${result}` });
+      await grades.expectRow(c);
+    });
+  }
+
+  test('the list shows every class with its result, in code order', async ({ nonLetterGradesPage: grades }) => {
+    await grades.open();
+    for (const c of NON_LETTER_GRADES) await grades.expectRow(c);
+    const ours = new Set(NON_LETTER_GRADES.map((c) => c.code));
+    const shown = (await grades.codesInList()).filter((code) => ours.has(code));
+    expect(shown).toEqual(NON_LETTER_GRADES.map((c) => c.code));
+  });
+
+  test('PASS and RE-APPEAR cannot both be ticked', async ({ nonLetterGradesPage: grades }) => {
+    await grades.open();
+    await grades.startNew();
+    await grades.pass.check();
+    await grades.reappear.check();
+    await expect(grades.reappear).toBeChecked();
+    await expect(grades.pass).not.toBeChecked();
+    await grades.pass.check();
+    await expect(grades.pass).toBeChecked();
+    await expect(grades.reappear).not.toBeChecked();
+    await grades.cancelButton.click();
+    await expect(grades.pass).not.toBeChecked();
+  });
+
+  test('a class without a code, or without a description, is refused', async ({ nonLetterGradesPage: grades }) => {
+    await grades.open();
+    await grades.startNew();
+    await grades.description.fill('NO CODE');
+    await grades.saveButton.click();
+    await expect(grades.alert).toContainText('That could not be done.');
+    await expect(grades.alert).toContainText('Enter a code');
+
+    await grades.description.fill('');
+    await grades.code.fill('NODESC');
+    await grades.saveButton.click();
+    await expect(grades.alert).toContainText('Enter a description');
+    await grades.open();
+    await expect(grades.row('NODESC')).toHaveCount(0);
+  });
+
+  test('a code that is already used is refused', async ({ nonLetterGradesPage: grades }) => {
+    await grades.open();
+    await grades.startNew();
+    await grades.fillForm({ ...temporary, code: distinction!.code });
+    await grades.saveButton.click();
+    await expect(grades.alert).toContainText('That code is already used.');
+    await grades.open();
+    await expect(grades.row(distinction!.code)).toHaveCount(1);
+    await grades.expectRow(distinction!);
+  });
+
+  test('the code takes 10 characters and the description 60', async ({ nonLetterGradesPage: grades }) => {
+    await grades.open();
+    await grades.startNew();
+    await grades.code.fill('ABCDEFGHIJKLMN');
+    await grades.description.fill('D'.repeat(80));
+    await expect(grades.code).toHaveValue('ABCDEFGHIJ');
+    await expect(grades.description).toHaveValue('D'.repeat(60));
+    await grades.cancelButton.click();
+  });
+
+  test('Save and Cancel stay disabled until something changes, and Cancel puts the values back', async ({ nonLetterGradesPage: grades }) => {
+    await grades.open();
+    await grades.select(distinction!.code);
+    await expect(grades.saveButton).toBeDisabled();
+    await expect(grades.cancelButton).toBeDisabled();
+
+    await grades.description.fill('SOMETHING ELSE');
+    await expect(grades.status).toHaveText('EDITING');
+    await expect(grades.saveButton).toBeEnabled();
+    await grades.cancelButton.click();
+    await grades.expectForm(distinction!);
+    await expect(grades.saveButton).toBeDisabled();
+  });
+
+  test('choosing another class with unsaved edits asks first: Cancel stays, OK moves on', async ({ nonLetterGradesPage: grades }) => {
+    const [, second] = NON_LETTER_GRADES;
+    await grades.open();
+    await grades.select(distinction!.code);
+    await grades.description.fill('UNSAVED TEXT');
+
+    grades.page.once('dialog', (dialog) => {
+      expect(dialog.message()).toBe('Discard your unsaved changes?');
+      void dialog.dismiss();
+    });
+    await grades.row(second!.code).getByRole('button', { name: second!.code, exact: true }).click();
+    await expect(grades.code).toHaveValue(distinction!.code);
+    await expect(grades.description).toHaveValue('UNSAVED TEXT');
+
+    grades.page.once('dialog', (dialog) => void dialog.accept());
+    await grades.row(second!.code).getByRole('button', { name: second!.code, exact: true }).click();
+    await grades.expectForm(second!);
+    await grades.select(distinction!.code);
+    await grades.expectForm(distinction!);
+  });
+
+  test('a class can be added, edited and deleted, leaving the list as it was', async ({ nonLetterGradesPage: grades }) => {
+    try {
+      await grades.removeIfPresent(temporary.code);
+      await grades.open();
+      await grades.startNew();
+      await grades.fillForm(temporary);
+      await grades.save();
+      await grades.open();
+      await grades.expectRow(temporary);
+
+      // Edit: change the description and make it a re-appear.
+      await grades.select(temporary.code);
+      const edited = { ...temporary, description: 'TEMPORARY EDITED', result: 'RE-APPEAR' as const };
+      await grades.description.fill(edited.description);
+      await grades.setResult(edited.result);
+      await grades.save();
+      await grades.open();
+      await grades.expectRow(edited);
+
+      // Delete: saying no keeps it, saying yes removes it.
+      await grades.select(temporary.code);
+      grades.page.once('dialog', (dialog) => {
+        expect(dialog.message()).toContain('TEMPORARY EDITED');
+        void dialog.dismiss();
+      });
+      await grades.deleteButton.click();
+      await expect(grades.row(temporary.code)).toHaveCount(1);
+      await grades.deleteSelected();
+      await expect(grades.row(temporary.code)).toHaveCount(0);
+      await grades.open();
+      await expect(grades.row(temporary.code)).toHaveCount(0);
+    } finally {
+      await grades.removeIfPresent(temporary.code);
+    }
+  });
 });

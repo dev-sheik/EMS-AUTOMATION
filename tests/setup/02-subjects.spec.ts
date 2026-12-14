@@ -1,8 +1,8 @@
 import path from 'path';
 import { test, expect } from '../../fixtures/auth.fixture';
-import type { BranchCode } from '../../test-data/batch-2022';
+import type { BranchCode } from '../../test-data';
 import type { SubjectsPage } from '../../pages/setup/SubjectsPage';
-import { BATCH2022, subjectsOf } from '../../test-data/batch-2022';
+import { BATCH2022, subjectsOf } from '../../test-data';
 import { readAllCellText, writeSubjectImport } from '../../utils/excel';
 import { ensureProgrammes } from '../../utils/ensure/ensureProgrammes';
 

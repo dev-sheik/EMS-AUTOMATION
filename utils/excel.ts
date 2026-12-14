@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import fs from 'fs';
 import path from 'path';
-import { SubjectData } from '../test-data/batch-2022';
+import { BRANCH_CODE, StudentData, SubjectData } from '../test-data';
 
 const GENERATED = path.resolve(__dirname, '../test-data/generated');
 
@@ -15,9 +15,31 @@ export async function writeSubjectImport(fileName: string, year: number, subject
   ]);
   for (const s of subjects) {
     sheet.addRow([
-      year, s.branch, s.semester, s.serial, s.code, s.name, s.type === 'Optional' ? 1 : 0, s.category,
+      year, BRANCH_CODE[s.branch], s.semester, s.serial, s.code, s.name, s.type === 'Optional' ? 1 : 0, s.category,
       s.internalMax, s.internalMin, s.externalMax, s.externalMin, s.totalMax, s.totalMin,
       `${s.lecture}-${s.tutorial}-${s.practical}-${s.credits}`,
+    ]);
+  }
+  fs.mkdirSync(GENERATED, { recursive: true });
+  const file = path.join(GENERATED, fileName);
+  await workbook.xlsx.writeFile(file);
+  return file;
+}
+
+const dmy = (iso: string) => iso.split('-').reverse().join('-');
+
+/** Writes a student-import workbook (the columns the EMS importer understands) and returns its path. */
+export async function writeStudentImport(fileName: string, year: number, students: readonly StudentData[]): Promise<string> {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('Students');
+  sheet.addRow([
+    'Admission no', 'Year', 'Major', 'Name', 'Initial', 'Gender', 'DOB', 'DOJ', 'Section', 'Roll no',
+    'Parent name', 'Parent relation', 'Phone no', 'Email id',
+  ]);
+  for (const s of students) {
+    sheet.addRow([
+      s.admissionNo, year, BRANCH_CODE[s.branch], s.name, s.initial, s.gender === 'Male' ? 'M' : 'F', dmy(s.dateOfBirth), dmy(s.admissionDate),
+      s.section, s.rollNo, s.guardianName, s.guardianRelation, s.phone, s.email,
     ]);
   }
   fs.mkdirSync(GENERATED, { recursive: true });

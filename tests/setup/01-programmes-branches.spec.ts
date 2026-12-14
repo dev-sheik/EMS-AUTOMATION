@@ -1,5 +1,5 @@
 import { test, expect } from '../../fixtures/auth.fixture';
-import { BATCH2022 } from '../../test-data/batch-2022';
+import { BATCH2022 } from '../../test-data';
 
 const { level, category, branches, year } = BATCH2022;
 const [cse, ece] = branches;

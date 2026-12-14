@@ -1,0 +1,6 @@
+/** Single entry point for all test data. One file per module under test-data/setup (and later exam-preparation, results, reports). */
+export * from './setup/programmes-branches.data';
+export * from './setup/institution.data';
+export * from './setup/subjects.data';
+export * from './setup/students.data';
+export * from './setup/non-letter-grades.data';

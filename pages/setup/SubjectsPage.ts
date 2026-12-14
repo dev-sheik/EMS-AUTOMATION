@@ -1,5 +1,5 @@
 import { Download, Locator, Page, expect } from '@playwright/test';
-import { BATCH2022, BranchCode, SubjectData, SUBJECTS, subjectsOf } from '../../test-data/batch-2022';
+import { BATCH2022, BranchCode, SubjectData, SUBJECTS, subjectsOf } from '../../test-data';
 import { writeSubjectImport } from '../../utils/excel';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';

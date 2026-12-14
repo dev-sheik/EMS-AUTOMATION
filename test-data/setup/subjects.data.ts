@@ -1,45 +1,4 @@
-import { BATCH_YEAR } from '../config';
-
-export interface LevelData {
-  code: string;
-  name: string;
-  shortName: string;
-  years: number;
-  semesters: number;
-  /** Fee label as shown on the form, to amount. */
-  fees: Record<string, number>;
-}
-
-export interface NodeData {
-  code: string;
-  name: string;
-  shortName: string;
-}
-
-/** The one data set every module's automation builds on. Batch is always 2022. */
-export const BATCH2022 = {
-  year: BATCH_YEAR,
-  level: {
-    code: 'UG',
-    name: 'Under Graduate',
-    shortName: 'UG',
-    years: 4,
-    semesters: 8,
-    fees: {
-      'Application fee': 100,
-      'Theory fee': 150,
-      'Additional fee to arrears per paper': 50,
-      'Improvement fee': 300,
-    },
-  } satisfies LevelData,
-  category: { code: 'ENG', name: 'Engineering', shortName: 'B.E' } satisfies NodeData,
-  branches: [
-    { code: 'CSE', name: 'Computer Science and Engineering', shortName: 'CSE' },
-    { code: 'ECE', name: 'Electronics and Communication Engineering', shortName: 'ECE' },
-  ] satisfies NodeData[],
-} as const;
-
-export type BranchCode = 'CSE' | 'ECE';
+import { BranchCode } from './programmes-branches.data';
 
 export interface SubjectData {
   branch: BranchCode;
