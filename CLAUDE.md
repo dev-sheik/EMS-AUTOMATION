@@ -1,0 +1,162 @@
+# EMS UI automation: handoff guide for AI sessions
+
+Read this whole file before writing or running anything. It holds the rules the project owner gave, the conventions every finished module follows, and the traps already hit. If something "isn't working as expected", check **Troubleshooting** first.
+
+## 1. What this project is
+
+- A **Playwright + TypeScript UI-automation suite** for the **EMS (Examination Management System)**, built by the owner's team.
+- This repo: `dev-sheik/EMS-AUTOMATION` (the automation suite).
+- The app under test is the dev team's repo `https://github.com/srinivasansuit/ems.git` (React 19 + NestJS + Prisma + Postgres monorepo). Clone it **read-only elsewhere** to learn the business logic (screens are in `apps/client/src/features/<module>`, rules in `packages/shared/src/*.ts`, server rules in `apps/server/src/<module>`). Never edit it.
+- Scope: **UI automation first** (API/other layers later, only when asked).
+- The README.md is stale (it describes the original SauceDemo sample). This file is the source of truth.
+
+## 2. Standing rules from the owner (do not break)
+
+1. **Batch year is always 2022.** It lives in `config/index.ts` as `BATCH_YEAR`; never hard-code another batch for the main data set.
+2. **Idempotent "ensure" pattern.** Every step first checks whether its data exists:
+   - exists → **only verify the values**, move on (`'verified'`);
+   - missing → create it through the UI, reload, re-verify (`'created'`).
+   - Never blindly re-create. **No truncate/reset-style setup inside the suite.** (Resetting a local scratch DB by hand for a from-scratch check is fine, but the suite itself must not do it.)
+3. **Each module runs on its own AND the whole flow runs end to end** (`tests/full-flow`). A module that needs prerequisites (e.g. Staff needs Subjects, which need Programmes) creates/verifies them itself through `utils/ensure/*`.
+4. **One browser, one worker, one login session** for all scenarios, run **slowly like a manual user** ("never rush"). Not a new browser or login per test.
+5. **Folder structure follows the app menu**: `tests/setup`, `tests/exam-preparation`, `tests/results`, `tests/reports`, plus `tests/full-flow`. One numbered spec per module in menu order. Internal Staff has no folder (Faculty Workspace is not built).
+6. **Test data lives in separate data files** (one per module, "MNC standard"), never inline in specs or page objects: `test-data/setup/<module>.data.ts`, re-exported from `test-data/index.ts`.
+7. **Do not commit or push unless the owner asks.** Do not stop processes you did not start (the owner's own Docker container `ems-db-1` on port 5435 must be left alone).
+8. Treat the owner's personal details (name, email) as private; do not put them in files, commits to shared remotes, or external requests.
+
+## 3. Repository layout
+
+```
+config/            env.{dev,qa,staging}.ts, index.ts (loads .env, exports BATCH_YEAR, credentials)
+fixtures/
+  auth.fixture.ts  worker-scoped shared page + login (import `test`/`expect` from HERE in specs)
+  base.fixture.ts  registers every page object as a fixture (staffPage, subjectsPage, ...)
+pages/
+  BasePage.ts      abstract; `page` is public; `goto()`; header component
+  setup/ ...       one Page Object per module: <Module>Page.ts (+ BatchSchemePage.ts shared base)
+  exam-preparation/, results/, reports/   stubs, to be built
+tests/<menu>/NN-<module>.spec.ts            numbered like the menu; stubs use test.fixme('to be automated')
+test-data/
+  index.ts         barrel: import data as `from '../../test-data'`
+  setup/*.data.ts  one data file per module
+  generated/       gitignored; Excel files the tests write at run time
+utils/
+  ensure/ensure<Module>.ts   prerequisites chain (ensureStaff -> ensureSubjects -> ensureProgrammes ...)
+  excel.ts                   writeSubjectImport / writeStudentImport / writeStaffImport / readAllCellText
+global/            global-setup.ts (logs target, requires ADMIN_PASSWORD)
+playwright.config.ts
+```
+
+## 4. Running things
+
+Prerequisites: Node >= 18 here (the dev app needs Node >= 24), `npm install`, `npx playwright install` once, a `.env` (copy `.env.example`; `.env` is gitignored):
+
+```
+TEST_ENV=qa
+EMS_BASE_URL=http://localhost:5173
+EMS_API_URL=http://localhost:4000/api
+ADMIN_LOGIN=admin
+ADMIN_PASSWORD=<the admin password of the target environment>
+```
+
+| Goal | Command |
+| --- | --- |
+| One module | `npx playwright test tests/setup/07-staff.spec.ts --project=setup` |
+| One test by title | add `-g "part of the title"` |
+| A whole menu folder | `npm run test:setup` (also `test:exam-preparation`, `test:results`, `test:reports`) |
+| Full end-to-end flow | `npm run test:full` |
+| Quality gates | `npm run typecheck` and `npm run lint` (must be clean; only the 2 known `no-conditional-in-test` warnings in `11-institution-settings.spec.ts` are tolerated) |
+
+Config facts (`playwright.config.ts`): one project per menu folder (`setup`, `exam-preparation`, `results`, `reports`, `full-flow`) plus `smoke`, `ui-chromium/firefox/webkit`; `workers: 1`, `fullyParallel: false`, test timeout 240 s; headed unless `CI` or `HEADLESS=true`; `slowMo` = `SLOW_MO` env var, default **700 ms** (keep it slow).
+
+**Verify-path check.** After a module passes the first time, run it **a second time**: every ensure annotation must now say `verified`. To print the annotations (global setup writes a log line to stdout, so the JSON reporter needs a file):
+
+```
+PLAYWRIGHT_JSON_OUTPUT_NAME=<some path>.json npx playwright test <spec> --project=setup --reporter=json,line
+```
+
+then read `suites[].specs[].tests[].annotations` from that file.
+
+### Running the app under test locally
+
+1. Clone the dev repo somewhere outside this repo. Use its README for exact steps; what worked here: copy its `.env.example` to `.env`, set `POSTGRES_PORT` to a **free** port (5436 was used because the owner's own container holds 5435), start the DB with `npm run db:up`, `npm install`, **build the shared package first** (`npm run build -w @ems/shared`, otherwise the seed fails), run migrations (`npm run db:deploy`), seed the admin with `SEED_ADMIN_PASSWORD=<throwaway> npm run db:seed`, then `npm run dev`.
+2. Client is http://localhost:5173, API http://localhost:4000/api. Put the same admin password into this repo's `.env`.
+3. Docker Desktop must be running first. After a reboot the containers come back by themselves; the dev servers do not.
+
+## 5. How a module is written (follow this order, every time)
+
+1. **Read the dev source** of the screen: the feature `.tsx` files, the zod schema in `packages/shared/src`, the server service for refusal messages. Write down exact labels, ids, button names and error texts. Assert on the app's real wording.
+2. **Data file** `test-data/setup/<module>.data.ts` (typed interfaces + constants + small helpers); add `export * from './setup/<module>.data';` to `test-data/index.ts`. Keys that are labels on screen are fine as record keys. Include a `TEMPORARY_*` item for the add/edit/delete test.
+3. **Page Object** `pages/<menu>/<Module>Page.ts` extends `BasePage` (or a shared base like `BatchSchemePage`). It holds locators and actions: `open()`, `select()`, `fillForm()`, `expectForm()`, `save()`, `deleteSelected()`, `removeIfPresent()`, `ensure<Thing>()` returning `EnsureResult` (`'created' | 'verified'`, type exported from `pages/setup/ProgrammesBranchesPage.ts`), `ensureAll()`. No assertions about business scenarios here beyond verifying data.
+4. **Ensure helper** `utils/ensure/ensure<Module>.ts` that first ensures prerequisites, then the module's own data. Other modules call it in `beforeAll`.
+5. **Register the page object** in `fixtures/base.fixture.ts` (type + factory).
+6. **Spec** `tests/<menu>/NN-<module>.spec.ts`:
+   - `import { test, expect } from '../../fixtures/auth.fixture';`
+   - `test.describe.configure({ mode: 'serial' });`
+   - `beforeAll` ensures prerequisites with `sharedPage`.
+   - First tests: ensure each data item, push `testInfo.annotations.push({ type: 'ensure', description: '<item>: created|verified' })`.
+   - Then: list display, filters/search, **validation refusals** (assert the app's exact messages AND that nothing was saved, by reloading), Save/Cancel enablement, "Discard your unsaved changes?" prompt (dismiss then accept), duplicate refusals, add -> edit -> delete of a temporary record (decline the delete confirm first, then accept) with a `try/finally` cleanup that deletes strays, import/export where the screen has them.
+   - Never leave test data behind (except the deliberate batch-2022 data set).
+7. Run `npm run typecheck` and `npm run lint`, run the spec (create path), run it **again** (verify path), then report. Update the status table below.
+
+Coding style: comments explain *why* in plain words; descriptive test titles written like sentences ("a member who handles subjects cannot be deleted"); prefer `getByRole`/`getByLabel`/stable ids (`#st-name`, `#f-year`, `#scheme-from`); no `waitForTimeout`; no CSS-chain locators unless nothing semantic exists.
+
+## 6. EMS app facts worth knowing
+
+- Layout is a master/detail screen: list on the left, form on the right. Status pill is `role=status` with `SAVED` / `EDITING`. Save errors appear in `role=alert` starting "That could not be done." (Settings screens: "These settings could not be saved.").
+- Dialogs are `<dialog>` elements; locate with `dialog[open]`. Deletes and discards use `window.confirm`: handle with `page.once('dialog', d => d.accept())` (or `.dismiss()` to test "No").
+- Excel import dialogs (`ImportDialog`): choose file with label "Excel file"; the dialog first *checks* ("All N rows are correct and ready to import."), then button "Import N <noun>", then "Imported N <noun>.".
+- Login: refresh tokens are single-use, so **do not share storageState**; use the one shared logged-in page. 5 failed logins lock the account, so **never write wrong-password tests**.
+- Batch-2022 data set (see `test-data/setup`): level UG; category ENG; branches `104` CSE and `106` ECE (**branch codes must be 3 digits**: register number = institution code `7312` + `22` + branch code + serial); 8 subjects (semester 7, plus CS8001 in semester 8); 10 students; institution code `7312`; 6 staff; grade schemes effective 2022.
+- Register numbers are generated per branch in name order (then admission number) through Students > More actions > Register numbers; the institution code must be set first.
+- Delete is refused for records in use (e.g. staff who handle subjects). Departments/boards added through "+" cannot be deleted from the UI.
+
+## 7. Traps already hit (read before debugging)
+
+1. **Shared page keeps state between tests.** A search box or filter left over from the previous test hides rows. Start tests with `open()` (a fresh `goto`) or clear the filter. (Students status-filter bug.)
+2. **`locator.filter({ has: X })`: X is searched *inside* the row.** Build `X` from `page`, never from a parent locator that already scopes to the table, or it matches nothing. (Staff row locator.)
+3. **List screens show "No ... yet" while data is still loading.** Wait for the screen's API response in `open()` (`page.waitForResponse(...)` set up before `goto`) before counting rows. (Staff.)
+4. **The "More actions" menu can re-render under you** ("element was detached"). Click through a small retry (`expect(async () => {...}).toPass()`), see `StaffPage.clickMenuItem`.
+5. **First record of a batch cannot be created from the form** on an empty system: the Subjects/Students "Academic year" filter only offers the current year plus years that already have records. Workaround used: load one opener row through the screen's own Excel import (it has a Year column), then use the form. (Reported to devs.)
+6. **After any failed test Playwright restarts the worker**, which means a new browser and a new login. A red test therefore also slows the rest of the run.
+7. **Duplicate labels**: `getByLabel('Year')`-style locators can match several controls; use `{ exact: true }`, scope with `getByRole('group', { name })`, or use ids. Tables: the list table is the first table; detail tables come after.
+8. **Number/amount inputs**: `AmountInput` is a text field that accepts only digits and a limited number of decimals and shows values like `8.5`; compare numerically. Plain `type=number` inputs ignore some typing.
+9. **Tool quirks on this machine (Windows)**: Python is not installed (use node, sed, or the editor tools); `/tmp` is not `C:\tmp`; Git Bash and PowerShell have different syntax; the Playwright global setup prints a log line to stdout, which breaks piping `--reporter=json` (use `PLAYWRIGHT_JSON_OUTPUT_NAME`).
+10. **Local DB hygiene**: if something half-created is blocking, fix it through the UI or a targeted SQL statement on the *scratch* DB only (container `ems-src-db-1`). Never touch the owner's `ems-db-1`.
+
+## 8. Module status (update this table when a module is finished)
+
+Setup (`tests/setup`):
+
+| # | Module | Status |
+| --- | --- | --- |
+| 01 | Programmes & Branches | done (10 tests) |
+| 02 | Subjects | done (12) |
+| 03 | Students | done (16) |
+| 04 | Non-Letter Grade Classes | done (13) |
+| 05 | Semester Grade Scheme | done (10) |
+| 06 | Final Classification Scheme | done (12) |
+| 07 | Staff | done (22; uncommitted at the time of writing) |
+| 08 | Transfer / Rejoin Handling | **next** (stub) |
+| 09 | Exam Halls | stub |
+| 10 | Holidays | stub |
+| 11 | Institution Settings | done (15) |
+| 12 | Exam Settings | stub |
+| 13 | Result Publication | stub |
+| 14 | Internal Test Settings | stub |
+| 15 | User Privileges | stub |
+
+Exam Preparation (14 modules), Results (4), Reports (1) and `tests/full-flow/full-flow.spec.ts` are all stubs (`test.fixme`). Login smoke tests (`tests/smoke`, `tests/ui/login`) pass.
+
+Not covered yet, to pick up later: hiding contact/bank details from READ-only users (needs a second login), photo upload on Students, signature uploads on Institution Settings.
+
+## 9. Findings already reported to the owner (for the dev team)
+
+- Subjects/Students year filter limitation on an empty system (trap 5).
+- The right-hand panel title is hard-coded as "Dashboard" in `NonLetterGradesPage`, `SchemePage` (Semester Grades and Final Classification) and `StaffPage`.
+- The "Must change password" flag appears not to be enforced.
+- The dev team's own spec for the valuation scheme is stale because that form section is hidden.
+
+## 10. When you finish a piece of work
+
+Report briefly and plainly: tests added and their pass/fail, the verify-path result, anything skipped, new findings for the devs, and what comes next. Ask before committing. Keep this file current: update section 8 and add any new trap to section 7.

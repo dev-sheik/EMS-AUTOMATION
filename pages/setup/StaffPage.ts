@@ -269,9 +269,17 @@ export class StaffPage extends BasePage {
 
   /* ---------- import and export ---------- */
 
+  /** Opens the More actions menu and clicks an item; the menu can re-render as the list finishes loading, so it retries. */
+  private async clickMenuItem(name: string): Promise<void> {
+    const item = this.page.getByRole('menuitem', { name });
+    await expect(async () => {
+      if (!(await item.isVisible())) await this.moreActions.click();
+      await item.click({ timeout: 2000 });
+    }).toPass({ timeout: 15_000 });
+  }
+
   async openImportDialog(): Promise<void> {
-    await this.moreActions.click();
-    await this.page.getByRole('menuitem', { name: 'Import staff from Excel' }).click();
+    await this.clickMenuItem('Import staff from Excel');
     await expect(this.dialog.getByText('Import staff from Excel').first()).toBeVisible();
   }
 
@@ -289,9 +297,8 @@ export class StaffPage extends BasePage {
   }
 
   async exportStaff(): Promise<Download> {
-    await this.moreActions.click();
     const download = this.page.waitForEvent('download');
-    await this.page.getByRole('menuitem', { name: 'Export staff to Excel' }).click();
+    await this.clickMenuItem('Export staff to Excel');
     return download;
   }
 }
