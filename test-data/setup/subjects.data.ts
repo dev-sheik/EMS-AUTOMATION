@@ -19,10 +19,13 @@ export interface SubjectData {
   tutorial: number;
   practical: number;
   credits: number;
+  /** Exam fee and arrear fee are required on the Subjects form and in the import. */
+  examFee: number;
+  arrearFee: number;
 }
 
-const theory = { category: 'Theory', internalMax: 40, internalMin: 20, externalMax: 60, externalMin: 30, totalMax: 100, totalMin: 50 } as const;
-const lab = { category: 'Practical', internalMax: 60, internalMin: 30, externalMax: 40, externalMin: 20, totalMax: 100, totalMin: 50 } as const;
+const theory = { category: 'Theory', internalMax: 40, internalMin: 20, externalMax: 60, externalMin: 30, totalMax: 100, totalMin: 50 , examFee: 150, arrearFee: 100 } as const;
+const lab = { category: 'Practical', internalMax: 60, internalMin: 30, externalMax: 40, externalMin: 20, totalMax: 100, totalMin: 50 , examFee: 200, arrearFee: 150 } as const;
 
 /** Batch 2022 is in its final year in the 2026 odd-semester exam: semester 7 (and 8 for the project). */
 export const SUBJECTS: readonly SubjectData[] = [

@@ -3,6 +3,7 @@ import { BATCH2022, BranchCode, INSTITUTION_CODE, StudentData, STUDENTS, student
 import { writeStudentImport } from '../../utils/excel';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
+import { onceConfirm } from '../../utils/confirm';
 
 const BRANCH_NAME: Record<BranchCode, string> = {
   CSE: BATCH2022.branches[0].name,
@@ -157,7 +158,7 @@ export class StudentsPage extends BasePage {
   }
 
   async deleteSelected(): Promise<void> {
-    this.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(this.page, (dialog) => void dialog.accept());
     await this.deleteButton.click();
   }
 

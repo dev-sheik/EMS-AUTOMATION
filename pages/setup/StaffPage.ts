@@ -2,6 +2,7 @@ import { Download, Locator, Page, expect } from '@playwright/test';
 import { HANDLING_YEAR, HandledSubjectData, STAFF, StaffData } from '../../test-data';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
+import { onceConfirm } from '../../utils/confirm';
 
 const PREFERENCE_BOXES = [
   'Valuation UG', 'Valuation PG', 'Practical UG', 'Practical PG', 'Q.P. setting UG', 'Q.P. setting PG', 'Viva UG', 'Viva PG',
@@ -186,7 +187,7 @@ export class StaffPage extends BasePage {
   }
 
   async deleteSelected(): Promise<void> {
-    this.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(this.page, (dialog) => void dialog.accept());
     await this.deleteButton.click();
   }
 

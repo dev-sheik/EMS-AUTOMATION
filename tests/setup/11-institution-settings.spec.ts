@@ -1,6 +1,7 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { EMAIL_PASSWORD, INSTITUTION_SETTINGS, PASSWORD_MASK, SAMPLE_RATE } from '../../test-data';
 import { BATCH_YEAR } from '../../config';
+import { onceConfirm } from '../../utils/confirm';
 
 const DETAILS = 'Institution details';
 const ATTENDANCE = 'Attendance calendar';
@@ -97,9 +98,8 @@ test.describe(`Institution Settings (SU-12), batch ${BATCH_YEAR}`, () => {
     await settings.field('Pincode').fill('12345');
     await settings.field('Short name of the institution').fill('TI-ET');
     await settings.saveButton.click();
-    await expect(settings.alert).toContainText('These settings could not be saved.');
-    await expect(settings.alert).toContainText('Enter exactly 6 digits');
-    await expect(settings.alert).toContainText('Use letters and digits only, up to 12');
+    await settings.expectRefusal('Enter exactly 6 digits');
+    await settings.expectRefusal('Use letters and digits only, up to 12');
 
     await settings.openFresh(DETAILS);
     expect(await settings.read('Pincode')).toBe(pincode);
@@ -110,7 +110,7 @@ test.describe(`Institution Settings (SU-12), batch ${BATCH_YEAR}`, () => {
     await settings.openFresh(ATTENDANCE);
     await settings.field('To').fill('2026-06-01');
     await settings.saveButton.click();
-    await expect(settings.alert).toContainText('The end date must not be before the start date');
+    await settings.expectRefusal('The end date must not be before the start date');
 
     await settings.openFresh(ATTENDANCE);
     expect(await settings.read('To')).toBe('2026-11-30');
@@ -120,7 +120,7 @@ test.describe(`Institution Settings (SU-12), batch ${BATCH_YEAR}`, () => {
     await settings.openFresh(DETAILS);
     await settings.field('Location').fill('Unsaved place');
 
-    settings.page.once('dialog', (dialog) => {
+    onceConfirm(settings.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
       void dialog.dismiss();
     });
@@ -128,7 +128,7 @@ test.describe(`Institution Settings (SU-12), batch ${BATCH_YEAR}`, () => {
     await expect(settings.groupButton(DETAILS)).toHaveAttribute('aria-current', 'true');
     await expect(settings.field('Location')).toHaveValue('Unsaved place');
 
-    settings.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(settings.page, (dialog) => void dialog.accept());
     await settings.groupButton(ATTENDANCE).click();
     await expect(settings.groupButton(ATTENDANCE)).toHaveAttribute('aria-current', 'true');
 

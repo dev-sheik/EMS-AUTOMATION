@@ -2,6 +2,7 @@ import { Locator, Page, expect } from '@playwright/test';
 import { EXAM_HALLS, HallData, availableSeats, expectedSeatGrid } from '../../test-data';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
+import { onceConfirm } from '../../utils/confirm';
 
 /** Exam Halls (SU-10): halls on the left; on the right the layout form and a seating preview you can click. */
 export class ExamHallsPage extends BasePage {
@@ -154,7 +155,7 @@ export class ExamHallsPage extends BasePage {
   }
 
   async deleteSelected(): Promise<void> {
-    this.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(this.page, (dialog) => void dialog.accept());
     await this.deleteButton.click();
   }
 

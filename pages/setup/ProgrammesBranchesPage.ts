@@ -1,5 +1,6 @@
 import { Locator, Page, expect } from '@playwright/test';
 import { BATCH2022, LevelData, NodeData } from '../../test-data';
+import { EntitySettingPage } from './EntitySettingPage';
 import { BasePage } from '../BasePage';
 
 export type EnsureResult = 'created' | 'verified';
@@ -29,7 +30,7 @@ export class ProgrammesBranchesPage extends BasePage {
 
   constructor(page: Page) {
     super(page);
-    this.batchSelect = page.getByRole('combobox', { name: 'Batch' });
+    this.batchSelect = page.locator('#programme-batch');
     this.searchBox = page.getByRole('searchbox', { name: 'Search programmes and branches' });
     this.newLevelButton = page.getByRole('button', { name: 'New level' });
     this.saveButton = page.getByRole('button', { name: 'Save', exact: true });
@@ -41,7 +42,7 @@ export class ProgrammesBranchesPage extends BasePage {
     this.fullName = page.getByLabel('Full name', { exact: true });
     this.shortName = page.getByLabel('Short name', { exact: true });
     this.parent = page.getByLabel('Programme (parent)');
-    this.batchInput = page.getByRole('textbox', { name: 'Batch' });
+    this.batchInput = page.locator('#p-academic-year');
     this.regulationYear = page.getByLabel('Regulation year');
     this.years = page.getByLabel('Number of years');
     this.semesters = page.getByLabel('Semesters', { exact: true });
@@ -133,6 +134,8 @@ export class ProgrammesBranchesPage extends BasePage {
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
 
   async ensureLevel(data: LevelData = BATCH2022.level): Promise<EnsureResult> {
+    // The Batch drop-down is fed from Entity Setting, so the batch must be listed there first.
+    await new EntitySettingPage(this.page).ensureYear('batches', BATCH2022.year);
     await this.open();
     const hasBatch = await this.selectBatch(BATCH2022.year);
     const existing = this.levelButton(data.name);
@@ -144,7 +147,7 @@ export class ProgrammesBranchesPage extends BasePage {
 
     await this.newLevelButton.click();
     await this.fillLevel(data);
-    await this.batchInput.fill(String(BATCH2022.year));
+    await this.batchInput.selectOption(String(BATCH2022.year));
     await this.save();
     await expect(this.levelButton(data.name)).toBeVisible();
     await this.expectLevel(data);

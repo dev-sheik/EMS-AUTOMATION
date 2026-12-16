@@ -4,6 +4,7 @@ import { BATCH_YEAR } from '../../config';
 import { BOARDS, DEPARTMENTS, IMPORTED_STAFF, STAFF, StaffData, TEMPORARY_STAFF as temporary, staffByCode } from '../../test-data';
 import { ensureSubjects } from '../../utils/ensure/ensureSubjects';
 import { readAllCellText, writeStaffImport } from '../../utils/excel';
+import { onceConfirm } from '../../utils/confirm';
 
 const [first] = STAFF as readonly [StaffData, ...StaffData[]];
 const internal = STAFF.filter((s) => s.category === 'Internal');
@@ -102,8 +103,7 @@ test.describe(`Staff (SU-07), batch ${BATCH_YEAR}`, () => {
     await staff.startNew();
     await staff.field('code').fill('NONAME1');
     await staff.saveButton.click();
-    await expect(staff.alert).toContainText('That could not be done.');
-    await expect(staff.alert).toContainText('Enter the staff name');
+    await staff.expectRefusal('Enter the staff name');
   });
 
   test('a bad email, an unreasonable experience and a retirement before birth are refused', async ({ staffPage: staff }) => {
@@ -112,18 +112,18 @@ test.describe(`Staff (SU-07), batch ${BATCH_YEAR}`, () => {
     await staff.field('name').fill('Invalid Entry');
     await staff.field('collegeEmail').fill('not-an-email');
     await staff.saveButton.click();
-    await expect(staff.alert).toContainText('Enter a valid email address');
+    await staff.expectRefusal('Enter a valid email address');
 
     await staff.field('collegeEmail').fill('');
     await staff.field('yearsOfExperience').fill('85');
     await staff.saveButton.click();
-    await expect(staff.alert).toContainText('Experience cannot be more than 80 years');
+    await staff.expectRefusal('Experience cannot be more than 80 years');
 
     await staff.field('yearsOfExperience').fill('5');
     await staff.field('dateOfBirth').fill('1990-01-01');
     await staff.field('dateOfRetirement').fill('1980-01-01');
     await staff.saveButton.click();
-    await expect(staff.alert).toContainText('The retirement date cannot be before the date of birth');
+    await staff.expectRefusal('The retirement date cannot be before the date of birth');
 
     await staff.open();
     await staff.find('Invalid Entry');
@@ -136,7 +136,7 @@ test.describe(`Staff (SU-07), batch ${BATCH_YEAR}`, () => {
     await staff.field('name').fill('Duplicate Login');
     await staff.field('loginId').fill(first.loginId);
     await staff.saveButton.click();
-    await expect(staff.alert).toContainText('That login ID is already used by another staff member.');
+    await staff.expectRefusal('That login ID is already used by another staff member.');
     await staff.open();
     await staff.find('Duplicate Login');
     await expect(staff.row('Duplicate Login')).toHaveCount(0);
@@ -158,7 +158,7 @@ test.describe(`Staff (SU-07), batch ${BATCH_YEAR}`, () => {
     await staff.field('designation').fill('Unsaved text');
     await staff.find('');
 
-    staff.page.once('dialog', (dialog) => {
+    onceConfirm(staff.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
       void dialog.dismiss();
     });
@@ -166,7 +166,7 @@ test.describe(`Staff (SU-07), batch ${BATCH_YEAR}`, () => {
     await expect(staff.field('name')).toHaveValue(first.name);
     await expect(staff.field('designation')).toHaveValue('Unsaved text');
 
-    staff.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(staff.page, (dialog) => void dialog.accept());
     await staff.staffButton(second.name).click();
     await expect(staff.field('name')).toHaveValue(second.name);
     await staff.select(first.name);
@@ -176,8 +176,8 @@ test.describe(`Staff (SU-07), batch ${BATCH_YEAR}`, () => {
   test('a member who handles subjects cannot be deleted', async ({ staffPage: staff }) => {
     await staff.openMember(first);
     await staff.deleteSelected();
-    await expect(staff.alert).toContainText('cannot be deleted');
-    await expect(staff.alert).toContainText('Relieved or Retired');
+    await staff.expectRefusal('cannot be deleted');
+    await staff.expectRefusal('Relieved or Retired');
     await staff.open();
     await staff.find(first.code);
     await expect(staff.row(first.name)).toBeVisible();
@@ -202,7 +202,7 @@ test.describe(`Staff (SU-07), batch ${BATCH_YEAR}`, () => {
       await expect(staff.row(temporary.name)).toContainText('(relieved)');
 
       // Delete: saying no keeps the member, saying yes removes them.
-      staff.page.once('dialog', (dialog) => {
+      onceConfirm(staff.page, (dialog) => {
         expect(dialog.message()).toContain(temporary.name);
         void dialog.dismiss();
       });

@@ -3,6 +3,7 @@ import { BATCH2022, BREAK_FROM_SEMESTER, BranchCode, MOVING_STUDENT, MovementDat
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
 import { StudentsPage } from './StudentsPage';
+import { onceConfirm } from '../../utils/confirm';
 
 const BRANCH_NAME: Record<BranchCode, string> = { CSE: BATCH2022.branches[0].name, ECE: BATCH2022.branches[1].name };
 const dmy = (iso: string) => iso.split('-').reverse().join('-');
@@ -132,7 +133,7 @@ export class TransferRejoinHandlingPage extends BasePage {
 
   /** Clicks the Transfer or Rejoin button and accepts the confirmation. */
   async submit(type: 'Transfer' | 'Rejoin'): Promise<void> {
-    this.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(this.page, (dialog) => void dialog.accept());
     await (type === 'Transfer' ? this.transferButton : this.rejoinButton).click();
   }
 

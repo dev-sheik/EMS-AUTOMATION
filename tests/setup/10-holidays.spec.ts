@@ -1,6 +1,7 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
 import { HOLIDAYS, HOLIDAY_YEAR as year, SUNDAY_NATURE, TEMPORARY_HOLIDAY as temporary, displayDate, hoursText, sundaysOf, weekdayOf } from '../../test-data';
+import { onceConfirm } from '../../utils/confirm';
 
 const [annualDay, gandhi] = HOLIDAYS as readonly [(typeof HOLIDAYS)[number], (typeof HOLIDAYS)[number], ...(typeof HOLIDAYS)[number][]];
 const deepavali = HOLIDAYS.find((h) => h.nature === 'Deepavali')!;
@@ -79,8 +80,7 @@ test.describe(`Holidays (SU-11), batch ${BATCH_YEAR}, year ${year}`, () => {
     await holidays.startNew();
     await holidays.date.fill(temporary.date);
     await holidays.saveButton.click();
-    await expect(holidays.alert).toContainText('That could not be done.');
-    await expect(holidays.alert).toContainText('Enter the nature of the holiday');
+    await holidays.expectRefusal('Enter the nature of the holiday');
   });
 
   test('a part-day holiday without any period is refused', async ({ holidaysPage: holidays }) => {
@@ -90,7 +90,7 @@ test.describe(`Holidays (SU-11), batch ${BATCH_YEAR}, year ${year}`, () => {
     await holidays.nature.fill('No periods chosen');
     await holidays.fullBox.uncheck();
     await holidays.saveButton.click();
-    await expect(holidays.alert).toContainText('Choose the periods this holiday covers, or tick Full');
+    await holidays.expectRefusal('Choose the periods this holiday covers, or tick Full');
     await holidays.open();
     await expect(holidays.row(temporary.date)).toHaveCount(0);
   });
@@ -101,7 +101,7 @@ test.describe(`Holidays (SU-11), batch ${BATCH_YEAR}, year ${year}`, () => {
     await holidays.date.fill('');
     await holidays.nature.fill('No date');
     await holidays.saveButton.click();
-    await expect(holidays.alert).toContainText('Choose the date');
+    await holidays.expectRefusal('Choose the date');
   });
 
   test('a date that already has a holiday is refused', async ({ holidaysPage: holidays }) => {
@@ -110,7 +110,7 @@ test.describe(`Holidays (SU-11), batch ${BATCH_YEAR}, year ${year}`, () => {
     await holidays.date.fill(gandhi.date);
     await holidays.nature.fill('Second holiday on the same day');
     await holidays.saveButton.click();
-    await expect(holidays.alert).toContainText('That date already has a holiday. Edit it instead.');
+    await holidays.expectRefusal('That date already has a holiday. Edit it instead.');
     await holidays.open();
     await holidays.expectRow(gandhi);
   });
@@ -133,7 +133,7 @@ test.describe(`Holidays (SU-11), batch ${BATCH_YEAR}, year ${year}`, () => {
     await holidays.select(gandhi.date);
     await holidays.nature.fill('Unsaved text');
 
-    holidays.page.once('dialog', (dialog) => {
+    onceConfirm(holidays.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
       void dialog.dismiss();
     });
@@ -141,7 +141,7 @@ test.describe(`Holidays (SU-11), batch ${BATCH_YEAR}, year ${year}`, () => {
     await expect(holidays.date).toHaveValue(gandhi.date);
     await expect(holidays.nature).toHaveValue('Unsaved text');
 
-    holidays.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(holidays.page, (dialog) => void dialog.accept());
     await holidays.dateButton(annualDay.date).click();
     await expect(holidays.date).toHaveValue(annualDay.date);
     await holidays.select(gandhi.date);
@@ -174,7 +174,7 @@ test.describe(`Holidays (SU-11), batch ${BATCH_YEAR}, year ${year}`, () => {
       await holidays.expectForm(edited);
 
       // Delete: saying no keeps it, saying yes removes it.
-      holidays.page.once('dialog', (dialog) => {
+      onceConfirm(holidays.page, (dialog) => {
         expect(dialog.message()).toBe(`Delete the holiday on ${displayDate(temporary.date)}? This cannot be undone.`);
         void dialog.dismiss();
       });

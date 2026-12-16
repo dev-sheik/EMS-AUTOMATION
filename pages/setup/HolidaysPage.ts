@@ -2,6 +2,7 @@ import { Locator, Page, expect } from '@playwright/test';
 import { HOLIDAYS, HOLIDAY_YEAR, HolidayData, SUNDAY_NATURE, displayDate, hoursText, romanOf, sundaysOf, weekdayOf } from '../../test-data';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
+import { onceConfirm } from '../../utils/confirm';
 
 /** Holidays (SU-11): the holidays of one year on the left, one holiday (a whole day or some periods) on the right. */
 export class HolidaysPage extends BasePage {
@@ -120,7 +121,7 @@ export class HolidaysPage extends BasePage {
   }
 
   async deleteSelected(): Promise<void> {
-    this.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(this.page, (dialog) => void dialog.accept());
     await this.deleteButton.click();
   }
 
@@ -144,7 +145,7 @@ export class HolidaysPage extends BasePage {
   }
 
   async addAllSundays(): Promise<void> {
-    this.page.once('dialog', (dialog) => {
+    onceConfirm(this.page, (dialog) => {
       expect(dialog.message()).toBe(`Add every Sunday of ${HOLIDAY_YEAR} as a full-day holiday? Dates that already have a holiday are left alone.`);
       void dialog.accept();
     });

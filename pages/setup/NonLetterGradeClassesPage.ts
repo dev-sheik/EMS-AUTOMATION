@@ -2,6 +2,7 @@ import { Locator, Page, expect } from '@playwright/test';
 import { NON_LETTER_GRADES, NonLetterGradeData, NonLetterResult } from '../../test-data';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
+import { onceConfirm } from '../../utils/confirm';
 
 /** Non-Letter Grade Classes (SU-04): the ECA classifications, listed on the left and edited on the right. */
 export class NonLetterGradeClassesPage extends BasePage {
@@ -90,7 +91,7 @@ export class NonLetterGradeClassesPage extends BasePage {
   }
 
   async deleteSelected(): Promise<void> {
-    this.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(this.page, (dialog) => void dialog.accept());
     await this.deleteButton.click();
   }
 

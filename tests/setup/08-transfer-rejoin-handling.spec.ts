@@ -3,6 +3,7 @@ import { BATCH_YEAR } from '../../config';
 import { BATCH2022, MOVEMENTS, MOVING_STUDENT as student, expectedRegisterNo, BREAK_FROM_SEMESTER } from '../../test-data';
 import { StudentsPage } from '../../pages/setup/StudentsPage';
 import { ensureStudents } from '../../utils/ensure/ensureStudents';
+import { onceConfirm } from '../../utils/confirm';
 
 const year = BATCH2022.year;
 const [firstMove] = MOVEMENTS;
@@ -67,8 +68,7 @@ test.describe(`Transfer and Rejoin Handling (SU-09), batch ${BATCH_YEAR}`, () =>
     await moves.select(student.name);
     const before = await moves.historyRows.count();
     await moves.submit('Transfer');
-    await expect(moves.alert).toContainText('That could not be done.');
-    await expect(moves.alert).toContainText('The student is already in that academic year and branch.');
+    await moves.expectRefusal('The student is already in that academic year and branch.');
     await expect(moves.historyRows).toHaveCount(before);
   });
 
@@ -80,12 +80,12 @@ test.describe(`Transfer and Rejoin Handling (SU-09), batch ${BATCH_YEAR}`, () =>
 
     await moves.semester.fill('25');
     await moves.submit('Transfer');
-    await expect(moves.alert).toContainText('The semester cannot be more than 20');
+    await moves.expectRefusal('The semester cannot be more than 20');
 
     await moves.semester.fill('');
     await moves.date.fill('');
     await moves.submit('Transfer');
-    await expect(moves.alert).toContainText('Choose the date');
+    await moves.expectRefusal('Choose the date');
     await expect(moves.historyRows).toHaveCount(before);
   });
 
@@ -97,7 +97,7 @@ test.describe(`Transfer and Rejoin Handling (SU-09), batch ${BATCH_YEAR}`, () =>
     await moves.toBranch.selectOption({ label: await moves.toBranch.locator('option').evaluateAll((os, name) => (os as HTMLOptionElement[]).map((o) => o.textContent ?? '').find((t) => t.startsWith(name)) ?? '', BATCH2022.branches[1].name) });
     await moves.reference.fill('E2E-NO-001');
 
-    moves.page.once('dialog', (dialog) => {
+    onceConfirm(moves.page, (dialog) => {
       expect(dialog.message()).toBe(`Transfer ${student.name}? This moves the student to the chosen year and branch.`);
       void dialog.dismiss();
     });

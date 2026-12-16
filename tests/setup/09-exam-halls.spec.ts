@@ -1,6 +1,7 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
 import { EXAM_HALLS, TEMPORARY_HALL as temporary, availableSeats, seatNumberAt } from '../../test-data';
+import { onceConfirm } from '../../utils/confirm';
 
 const [hallA, hallB, hallC] = EXAM_HALLS as readonly [(typeof EXAM_HALLS)[number], (typeof EXAM_HALLS)[number], (typeof EXAM_HALLS)[number]];
 
@@ -95,8 +96,7 @@ test.describe(`Exam Halls (SU-10), batch ${BATCH_YEAR}`, () => {
     await halls.startNew();
     await halls.occupants.fill('20');
     await halls.saveButton.click();
-    await expect(halls.alert).toContainText('That could not be done.');
-    await expect(halls.alert).toContainText('Enter the hall name');
+    await halls.expectRefusal('Enter the hall name');
   });
 
   test('more occupants than seats on the grid is refused', async ({ examHallsPage: halls }) => {
@@ -107,7 +107,7 @@ test.describe(`Exam Halls (SU-10), batch ${BATCH_YEAR}`, () => {
     await halls.columns.fill('2');
     await halls.occupants.fill('5');
     await halls.saveButton.click();
-    await expect(halls.alert).toContainText('The hall has only 4 seats (2 × 2)');
+    await halls.expectRefusal('The hall has only 4 seats (2 × 2)');
     await halls.open();
     await expect(halls.row('Hall TOO BIG')).toHaveCount(0);
   });
@@ -117,7 +117,7 @@ test.describe(`Exam Halls (SU-10), batch ${BATCH_YEAR}`, () => {
     await halls.startNew();
     await halls.name.fill(hallA.name);
     await halls.saveButton.click();
-    await expect(halls.alert).toContainText('A hall with that name already exists.');
+    await halls.expectRefusal('A hall with that name already exists.');
     await halls.open();
     await expect(halls.row(hallA.name)).toHaveCount(1);
   });
@@ -140,7 +140,7 @@ test.describe(`Exam Halls (SU-10), batch ${BATCH_YEAR}`, () => {
     await halls.select(hallA.name);
     await halls.occupants.fill('25');
 
-    halls.page.once('dialog', (dialog) => {
+    onceConfirm(halls.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
       void dialog.dismiss();
     });
@@ -148,7 +148,7 @@ test.describe(`Exam Halls (SU-10), batch ${BATCH_YEAR}`, () => {
     await expect(halls.name).toHaveValue(hallA.name);
     await expect(halls.occupants).toHaveValue('25');
 
-    halls.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(halls.page, (dialog) => void dialog.accept());
     await halls.hallButton(hallB.name).click();
     await expect(halls.name).toHaveValue(hallB.name);
     await halls.select(hallA.name);
@@ -179,7 +179,7 @@ test.describe(`Exam Halls (SU-10), batch ${BATCH_YEAR}`, () => {
       await halls.expectForm(edited);
 
       // Delete: saying no keeps it, saying yes removes it.
-      halls.page.once('dialog', (dialog) => {
+      onceConfirm(halls.page, (dialog) => {
         expect(dialog.message()).toContain(temporary.name);
         void dialog.dismiss();
       });

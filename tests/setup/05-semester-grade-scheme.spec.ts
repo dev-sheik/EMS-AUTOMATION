@@ -1,6 +1,7 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
 import { SEMESTER_GRADE_SCHEME as scheme, TEMPORARY_SCHEME_YEAR } from '../../test-data';
+import { onceConfirm } from '../../utils/confirm';
 
 const TRIAL_YEAR = 2098; // never saved: used only for entries that are meant to be refused
 
@@ -49,8 +50,7 @@ test.describe(`Semester Grade Scheme (SU-05), batch ${BATCH_YEAR}`, () => {
     await grades.batchYear.fill(String(TRIAL_YEAR));
     await grades.cell('Marks to', 1).fill('95'); // 81-95 runs into 91-100
     await grades.saveButton.click();
-    await expect(grades.alert).toContainText('That could not be done.');
-    await expect(grades.alert).toContainText('this range overlaps another range');
+    await grades.expectRefusal('this range overlaps another range');
     await grades.open();
     await expect(grades.row(TRIAL_YEAR)).toHaveCount(0);
   });
@@ -62,7 +62,7 @@ test.describe(`Semester Grade Scheme (SU-05), batch ${BATCH_YEAR}`, () => {
     await grades.cell('Marks from', 0).fill('100');
     await grades.cell('Marks to', 0).fill('91');
     await grades.saveButton.click();
-    await expect(grades.alert).toContainText('the "from" value cannot be more than the "to" value');
+    await grades.expectRefusal('the "from" value cannot be more than the "to" value');
     await grades.open();
     await expect(grades.row(TRIAL_YEAR)).toHaveCount(0);
   });
@@ -72,17 +72,17 @@ test.describe(`Semester Grade Scheme (SU-05), batch ${BATCH_YEAR}`, () => {
     await grades.startNew();
     await grades.cell('Grade', 0).fill('Q');
     await grades.saveButton.click();
-    await expect(grades.alert).toContainText('Enter the batch year');
+    await grades.expectRefusal('Enter the batch year');
 
     await grades.batchYear.fill(String(TRIAL_YEAR));
     await grades.cell('Grade', 0).fill('');
     await grades.saveButton.click();
-    await expect(grades.alert).toContainText('Enter the grade');
+    await grades.expectRefusal('Enter the grade');
 
     await grades.clearBands();
     await expect(grades.page.getByText('No grade ranges yet.')).toBeVisible();
     await grades.saveButton.click();
-    await expect(grades.alert).toContainText('Add at least one grade range');
+    await grades.expectRefusal('Add at least one grade range');
 
     await grades.open();
     await expect(grades.row(TRIAL_YEAR)).toHaveCount(0);
@@ -94,7 +94,7 @@ test.describe(`Semester Grade Scheme (SU-05), batch ${BATCH_YEAR}`, () => {
     await grades.batchYear.fill(String(scheme.effectiveFrom));
     await grades.cell('Grade', 0).fill('Z');
     await grades.saveButton.click();
-    await expect(grades.alert).toContainText('A scheme already exists for that batch.');
+    await grades.expectRefusal('A scheme already exists for that batch.');
     await grades.open();
     await grades.select(scheme.effectiveFrom);
     await grades.expectBands(scheme.bands);
@@ -105,7 +105,7 @@ test.describe(`Semester Grade Scheme (SU-05), batch ${BATCH_YEAR}`, () => {
     await grades.select(scheme.effectiveFrom);
     await grades.cell('Classification', 0).fill('Unsaved text');
 
-    grades.page.once('dialog', (dialog) => {
+    onceConfirm(grades.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
       void dialog.dismiss();
     });
@@ -113,7 +113,7 @@ test.describe(`Semester Grade Scheme (SU-05), batch ${BATCH_YEAR}`, () => {
     await expect(grades.batchYear).toHaveValue(String(scheme.effectiveFrom));
     await expect(grades.cell('Classification', 0)).toHaveValue('Unsaved text');
 
-    grades.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(grades.page, (dialog) => void dialog.accept());
     await grades.newButton.click();
     await expect(grades.batchYear).toHaveValue('');
     await grades.select(scheme.effectiveFrom);
@@ -155,7 +155,7 @@ test.describe(`Semester Grade Scheme (SU-05), batch ${BATCH_YEAR}`, () => {
       ]);
 
       // Delete: saying no keeps it, saying yes removes it.
-      grades.page.once('dialog', (dialog) => {
+      onceConfirm(grades.page, (dialog) => {
         expect(dialog.message()).toContain(`${year} batch`);
         void dialog.dismiss();
       });

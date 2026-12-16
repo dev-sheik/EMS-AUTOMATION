@@ -1,6 +1,7 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
 import { FINAL_CLASSIFICATION_SCHEME as scheme, TEMPORARY_SCHEME_YEAR } from '../../test-data';
+import { onceConfirm } from '../../utils/confirm';
 
 const TRIAL_YEAR = 2098; // never saved: used only for entries that are meant to be refused
 const FIRST = 'Classification: first attempt';
@@ -49,8 +50,7 @@ test.describe(`Final Classification Scheme (SU-06), batch ${BATCH_YEAR}`, () => 
     await scale.batchYear.fill(String(TRIAL_YEAR));
     await scale.cell('CGPA to', 1).fill('9'); // 7-9 runs into 8.5-10
     await scale.saveButton.click();
-    await expect(scale.alert).toContainText('That could not be done.');
-    await expect(scale.alert).toContainText('CGPA: this range overlaps another range');
+    await scale.expectRefusal('CGPA: this range overlaps another range');
     await scale.open();
     await expect(scale.row(TRIAL_YEAR)).toHaveCount(0);
   });
@@ -62,7 +62,7 @@ test.describe(`Final Classification Scheme (SU-06), batch ${BATCH_YEAR}`, () => 
     await scale.cell('CGPA from', 0).fill('10');
     await scale.cell('CGPA to', 0).fill('8.5');
     await scale.saveButton.click();
-    await expect(scale.alert).toContainText('the "from" value cannot be more than the "to" value');
+    await scale.expectRefusal('the "from" value cannot be more than the "to" value');
     await scale.open();
     await expect(scale.row(TRIAL_YEAR)).toHaveCount(0);
   });
@@ -73,7 +73,7 @@ test.describe(`Final Classification Scheme (SU-06), batch ${BATCH_YEAR}`, () => 
     await scale.batchYear.fill(String(TRIAL_YEAR));
     await scale.cell('CGPA to', 0).fill('11');
     await scale.saveButton.click();
-    await expect(scale.alert).toContainText('CGPA cannot be more than 10');
+    await scale.expectRefusal('CGPA cannot be more than 10');
     await scale.open();
     await expect(scale.row(TRIAL_YEAR)).toHaveCount(0);
   });
@@ -92,22 +92,22 @@ test.describe(`Final Classification Scheme (SU-06), batch ${BATCH_YEAR}`, () => 
     await scale.startNew();
     await scale.cell('Grade', 0).fill('Q');
     await scale.saveButton.click();
-    await expect(scale.alert).toContainText('Enter the batch year');
+    await scale.expectRefusal('Enter the batch year');
 
     await scale.batchYear.fill(String(TRIAL_YEAR));
     await scale.cell(FIRST, 0).fill('X'.repeat(61));
     await scale.saveButton.click();
-    await expect(scale.alert).toContainText('can be up to 60 characters');
+    await scale.expectRefusal('can be up to 60 characters');
 
     await scale.cell(FIRST, 0).fill('Ok');
     await scale.cell('Grade', 0).fill('');
     await scale.saveButton.click();
-    await expect(scale.alert).toContainText('Enter the grade');
+    await scale.expectRefusal('Enter the grade');
 
     await scale.clearBands();
     await expect(scale.page.getByText('No CGPA ranges yet.')).toBeVisible();
     await scale.saveButton.click();
-    await expect(scale.alert).toContainText('Add at least one CGPA range');
+    await scale.expectRefusal('Add at least one CGPA range');
 
     await scale.open();
     await expect(scale.row(TRIAL_YEAR)).toHaveCount(0);
@@ -119,7 +119,7 @@ test.describe(`Final Classification Scheme (SU-06), batch ${BATCH_YEAR}`, () => 
     await scale.batchYear.fill(String(scheme.effectiveFrom));
     await scale.cell('Grade', 0).fill('Z');
     await scale.saveButton.click();
-    await expect(scale.alert).toContainText('A scheme already exists for that batch.');
+    await scale.expectRefusal('A scheme already exists for that batch.');
     await scale.open();
     await scale.select(scheme.effectiveFrom);
     await scale.expectBands(scheme.bands);
@@ -130,7 +130,7 @@ test.describe(`Final Classification Scheme (SU-06), batch ${BATCH_YEAR}`, () => 
     await scale.select(scheme.effectiveFrom);
     await scale.cell(FIRST, 0).fill('Unsaved text');
 
-    scale.page.once('dialog', (dialog) => {
+    onceConfirm(scale.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
       void dialog.dismiss();
     });
@@ -138,7 +138,7 @@ test.describe(`Final Classification Scheme (SU-06), batch ${BATCH_YEAR}`, () => 
     await expect(scale.batchYear).toHaveValue(String(scheme.effectiveFrom));
     await expect(scale.cell(FIRST, 0)).toHaveValue('Unsaved text');
 
-    scale.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(scale.page, (dialog) => void dialog.accept());
     await scale.newButton.click();
     await expect(scale.batchYear).toHaveValue('');
     await scale.select(scheme.effectiveFrom);
@@ -171,7 +171,7 @@ test.describe(`Final Classification Scheme (SU-06), batch ${BATCH_YEAR}`, () => 
       await scale.expectBands([{ ...bands[0]!, Grade: 'PP' }, { ...bands[1]!, [FIRST]: 'Not classified' }]);
 
       // Delete: saying no keeps it, saying yes removes it.
-      scale.page.once('dialog', (dialog) => {
+      onceConfirm(scale.page, (dialog) => {
         expect(dialog.message()).toContain(`${year} batch`);
         void dialog.dismiss();
       });

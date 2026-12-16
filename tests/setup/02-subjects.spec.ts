@@ -92,9 +92,9 @@ test.describe(`Subjects (SU-02), batch ${year}`, () => {
     await expect(subjectsPage.status).toHaveText('EDITING');
     await subjectsPage.saveButton.click();
 
-    await expect(subjectsPage.alert).toContainText('Enter the semester number');
-    await expect(subjectsPage.alert).toContainText('Enter the subject code');
-    await expect(subjectsPage.alert).toContainText('Enter the subject name');
+    await subjectsPage.expectRefusal('Enter the semester number');
+    await subjectsPage.expectRefusal('Enter the subject code');
+    await subjectsPage.expectRefusal('Enter the subject name');
   });
 
   test('total marks must equal internal plus external', async ({ subjectsPage }) => {
@@ -108,7 +108,7 @@ test.describe(`Subjects (SU-02), batch ${year}`, () => {
 
     await subjectsPage.totalMax.fill('90');
     await subjectsPage.saveButton.click();
-    await expect(subjectsPage.alert).toContainText('Total maximum must equal the internal maximum plus the external maximum');
+    await subjectsPage.expectRefusal('Total maximum must equal the internal maximum plus the external maximum');
     await expect(subjectsPage.status).toHaveText('EDITING');
   });
 
@@ -121,7 +121,7 @@ test.describe(`Subjects (SU-02), batch ${year}`, () => {
     await subjectsPage.fillForm({ ...cloud, code: 'CS7998', name: 'Minimum check subject' });
     await subjectsPage.internalMin.fill('50');
     await subjectsPage.saveButton.click();
-    await expect(subjectsPage.alert).toContainText('Internal: the minimum cannot be more than the maximum');
+    await subjectsPage.expectRefusal('Internal: the minimum cannot be more than the maximum');
   });
 
   test('a subject code already used for this year and branch is refused', async ({ subjectsPage }) => {
@@ -132,7 +132,7 @@ test.describe(`Subjects (SU-02), batch ${year}`, () => {
     await subjectsPage.newSubjectButton.click();
     await subjectsPage.fillForm({ ...cloud, name: 'Duplicate of Cloud Computing' });
     await subjectsPage.saveButton.click();
-    await expect(subjectsPage.alert).toContainText('That subject code is already used for this academic year and branch.');
+    await subjectsPage.expectRefusal('That subject code is already used for this academic year and branch.');
   });
 
   test('a subject can be cloned and the copy deleted, leaving the data as it was', async ({ subjectsPage }) => {

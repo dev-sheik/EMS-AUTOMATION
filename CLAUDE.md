@@ -111,9 +111,14 @@ Coding style: comments explain *why* in plain words; descriptive test titles wri
 - Register numbers are generated per branch in name order (then admission number) through Students > More actions > Register numbers; the institution code must be set first.
 - **Transfers and rejoins are permanent history** (no delete in the UI; the student record cannot be deleted afterwards either). Module 08 therefore never creates students: it moves ONE existing batch-2022 student (Meena Kumari, 22CSE006) CSE -> ECE -> CSE and rejoins her after a break, each step recorded once under a fixed reference (E2E-TR-001, E2E-TR-002, E2E-RJ-001) and only verified on later runs. **Side effect: recording a move sets the student's mode of admission to Transfer/Rejoin, so she is no longer a "regular" student.** Any later module that counts regular students of CSE (nominal roll, strength report, register-number dialog) must expect 5 regular + 1 non-regular, not 6. The Students spec already allows for this.
 - **Exam cycles cannot be deleted** (Exam Settings). The data set adds exactly two (END SEMESTER NOV/DEC 2026 = current, SUPPLEMENTARY DEC 2026); the make-current test switches to the second and back in a try/finally. Number settings ignore typing above the maximum, negatives and fractions (the box keeps its old value); below-minimum and empty values are refused by the server as "<label>: Must be at least N" / "<label>: Enter a number".
+- **Dev branch under test: `perinbaraj-dev` (commit 0d886cf, re-checked 2026-12-16).** Run migrations (`npm run db:deploy`), rebuild `@ems/shared`, `npm run db:generate` after pulling.
+- **Batches and regulations are lists in Setup > Entity Setting** (`/setup/academic-masters`, `EntitySettingPage.ensureYear`). A batch must be listed there before any Batch drop-down offers it; `ensureLevel` does this first. The Programmes form Batch/Regulation are now drop-downs (`#p-academic-year`, `#programme-batch` for the list filter).
+- Subjects now require **Exam fee and Arrear fee** (form ids `#s-examFee`, `#s-arrearFee`; import columns `Fees`, `ArrearFees`); they are in the subjects data file.
 - Delete is refused for records in use (e.g. staff who handle subjects). Departments/boards added through "+" cannot be deleted from the UI.
 
 ## 7. Traps already hit (read before debugging)
+
+0. **Confirmations are the app's own dialog now**, not `window.confirm`. `page.once('dialog')` sees nothing. Use `onceConfirm(page, d => ...)` from `utils/confirm.ts` BEFORE the click (`d.message()`, `d.accept()`, `d.dismiss()`). Validation refusals are now shown beside the field as `role=alert` lines (no "That could not be done." heading for field errors): assert them with `page.expectRefusal(text)` (BasePage). Required labels carry a "*" (e.g. "Semester no. *"), so exact `getByLabel` fails: use a regex or the id.
 
 1. **Shared page keeps state between tests.** A search box or filter left over from the previous test hides rows. Start tests with `open()` (a fresh `goto`) or clear the filter. (Students status-filter bug.)
 2. **`locator.filter({ has: X })`: X is searched *inside* the row.** Build `X` from `page`, never from a parent locator that already scopes to the table, or it matches nothing. (Staff row locator.)
@@ -156,6 +161,7 @@ Not covered yet, to pick up later: Holidays "Print list" (it opens the browser p
 
 - Subjects/Students year filter limitation on an empty system (trap 5).
 - The right-hand panel title is hard-coded as "Dashboard" in `NonLetterGradesPage`, `SchemePage` (Semester Grades and Final Classification), `StaffPage`, `ExamHallsPage` and `HolidaysPage`.
+- (2026-12-16, perinbaraj-dev) Programmes screen never passes `fieldErrors` to `ProgrammeForm`, so a refused save (e.g. missing code) shows no message. Students form: the generic text-field helper omits `error`, so Full name / Admission no. / Email / Aadhaar refusals show nothing. Both tests assert only "still editing, nothing saved" until fixed.
 - The "Must change password" flag appears not to be enforced.
 - The dev team's own spec for the valuation scheme is stale because that form section is hidden.
 

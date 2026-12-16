@@ -1,6 +1,7 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
 import { NON_LETTER_GRADES, TEMPORARY_NON_LETTER_GRADE as temporary } from '../../test-data';
+import { onceConfirm } from '../../utils/confirm';
 
 const [distinction] = NON_LETTER_GRADES;
 
@@ -42,13 +43,12 @@ test.describe(`Non-Letter Grade Classes (SU-04), batch ${BATCH_YEAR}`, () => {
     await grades.startNew();
     await grades.description.fill('NO CODE');
     await grades.saveButton.click();
-    await expect(grades.alert).toContainText('That could not be done.');
-    await expect(grades.alert).toContainText('Enter a code');
+    await grades.expectRefusal('Enter a code');
 
     await grades.description.fill('');
     await grades.code.fill('NODESC');
     await grades.saveButton.click();
-    await expect(grades.alert).toContainText('Enter a description');
+    await grades.expectRefusal('Enter a description');
     await grades.open();
     await expect(grades.row('NODESC')).toHaveCount(0);
   });
@@ -58,7 +58,7 @@ test.describe(`Non-Letter Grade Classes (SU-04), batch ${BATCH_YEAR}`, () => {
     await grades.startNew();
     await grades.fillForm({ ...temporary, code: distinction!.code });
     await grades.saveButton.click();
-    await expect(grades.alert).toContainText('That code is already used.');
+    await grades.expectRefusal('That code is already used.');
     await grades.open();
     await expect(grades.row(distinction!.code)).toHaveCount(1);
     await grades.expectRow(distinction!);
@@ -94,7 +94,7 @@ test.describe(`Non-Letter Grade Classes (SU-04), batch ${BATCH_YEAR}`, () => {
     await grades.select(distinction!.code);
     await grades.description.fill('UNSAVED TEXT');
 
-    grades.page.once('dialog', (dialog) => {
+    onceConfirm(grades.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
       void dialog.dismiss();
     });
@@ -102,7 +102,7 @@ test.describe(`Non-Letter Grade Classes (SU-04), batch ${BATCH_YEAR}`, () => {
     await expect(grades.code).toHaveValue(distinction!.code);
     await expect(grades.description).toHaveValue('UNSAVED TEXT');
 
-    grades.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(grades.page, (dialog) => void dialog.accept());
     await grades.row(second!.code).getByRole('button', { name: second!.code, exact: true }).click();
     await grades.expectForm(second!);
     await grades.select(distinction!.code);
@@ -130,7 +130,7 @@ test.describe(`Non-Letter Grade Classes (SU-04), batch ${BATCH_YEAR}`, () => {
 
       // Delete: saying no keeps it, saying yes removes it.
       await grades.select(temporary.code);
-      grades.page.once('dialog', (dialog) => {
+      onceConfirm(grades.page, (dialog) => {
         expect(dialog.message()).toContain('TEMPORARY EDITED');
         void dialog.dismiss();
       });

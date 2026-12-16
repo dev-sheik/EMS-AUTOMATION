@@ -2,6 +2,7 @@ import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
 import { CURRENT_CYCLE, EXAM_CYCLES, EXAM_SETTINGS } from '../../test-data';
 import { CYCLES_GROUP } from '../../pages/setup/ExamSettingsPage';
+import { onceConfirm } from '../../utils/confirm';
 
 const [, supplementary] = EXAM_CYCLES as readonly [(typeof EXAM_CYCLES)[number], (typeof EXAM_CYCLES)[number]];
 const groupOf = (name: string) => EXAM_SETTINGS.find((g) => g.group === name)!;
@@ -66,7 +67,7 @@ test.describe(`Exam Settings (SU-13), batch ${BATCH_YEAR}`, () => {
     await exam.openFresh(CYCLES_GROUP);
     await exam.fillCycle({ year: CURRENT_CYCLE.year, semester: CURRENT_CYCLE.semester, term: CURRENT_CYCLE.term, name: 'DUPLICATE CYCLE' }, false);
     await exam.addCycleButton.click();
-    await expect(exam.alert).toContainText('That year, semester and term already exists.');
+    await exam.expectRefusal('That year, semester and term already exists.');
     await exam.openFresh(CYCLES_GROUP);
     await expect(exam.cycleRow({ name: 'DUPLICATE CYCLE' })).toHaveCount(0);
   });
@@ -75,20 +76,20 @@ test.describe(`Exam Settings (SU-13), batch ${BATCH_YEAR}`, () => {
     await exam.openFresh(CYCLES_GROUP);
     await exam.fillCycle({ year: 1999, semester: 'Even', term: 'End semester', name: 'TOO EARLY' }, false);
     await exam.addCycleButton.click();
-    await expect(exam.alert).toContainText('The year must be 2000 or later');
+    await exam.expectRefusal('The year must be 2000 or later');
 
     await exam.cycleYear.fill('2101');
     await exam.addCycleButton.click();
-    await expect(exam.alert).toContainText('The year must be 2100 or earlier');
+    await exam.expectRefusal('The year must be 2100 or earlier');
 
     await exam.cycleYear.fill('');
     await exam.addCycleButton.click();
-    await expect(exam.alert).toContainText('Enter the year');
+    await exam.expectRefusal('Enter the year');
 
     await exam.cycleYear.fill('2027');
     await exam.cycleName.fill('');
     await exam.addCycleButton.click();
-    await expect(exam.alert).toContainText('Enter a name for the cycle');
+    await exam.expectRefusal('Enter a name for the cycle');
 
     await exam.openFresh(CYCLES_GROUP);
     await expect(exam.cycleRow({ name: 'TOO EARLY' })).toHaveCount(0);
@@ -126,15 +127,14 @@ test.describe(`Exam Settings (SU-13), batch ${BATCH_YEAR}`, () => {
     await exam.openFresh(PROCESSING);
     await exam.field('Answer scripts per cover').fill('0');
     await exam.saveButton.click();
-    await expect(exam.alert).toContainText('These settings could not be saved.');
-    await expect(exam.alert).toContainText('Answer scripts per cover: Must be at least 1');
+    await exam.expectRefusal('Answer scripts per cover: Must be at least 1');
 
     await exam.openFresh(PRECISION);
     await exam.field('Decimal places in grade point (1 to 3)').fill('0');
     await exam.field('Decimal places in total marks (0 to 2)').fill('');
     await exam.saveButton.click();
-    await expect(exam.alert).toContainText('Decimal places in grade point (1 to 3): Must be at least 1');
-    await expect(exam.alert).toContainText('Decimal places in total marks (0 to 2): Enter a number');
+    await exam.expectRefusal('Decimal places in grade point (1 to 3): Must be at least 1');
+    await exam.expectRefusal('Decimal places in total marks (0 to 2): Enter a number');
 
     await exam.openFresh(PROCESSING);
     await exam.expectValues(groupOf(PROCESSING).values);
@@ -166,7 +166,7 @@ test.describe(`Exam Settings (SU-13), batch ${BATCH_YEAR}`, () => {
     await exam.openFresh(REGISTRATION);
     await exam.field('Additional credit courses offered per semester').fill('7');
 
-    exam.page.once('dialog', (dialog) => {
+    onceConfirm(exam.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
       void dialog.dismiss();
     });
@@ -174,7 +174,7 @@ test.describe(`Exam Settings (SU-13), batch ${BATCH_YEAR}`, () => {
     await expect(exam.groupButton(REGISTRATION)).toHaveAttribute('aria-current', 'true');
     await expect(exam.field('Additional credit courses offered per semester')).toHaveValue('7');
 
-    exam.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(exam.page, (dialog) => void dialog.accept());
     await exam.groupButton('Timetable').click();
     await expect(exam.groupButton('Timetable')).toHaveAttribute('aria-current', 'true');
     await exam.openGroup(REGISTRATION);

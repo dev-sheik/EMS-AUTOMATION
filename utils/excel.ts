@@ -11,13 +11,13 @@ export async function writeSubjectImport(fileName: string, year: number, subject
   const sheet = workbook.addWorksheet('Subjects');
   sheet.addRow([
     'Year', 'Major', 'SemesterNo', 'SubjectOrderNo', 'Code', 'Name', 'SubjectType', 'PaperType',
-    'CIAMaximum', 'CIAMinimum', 'ESEMaximum', 'ESEMinimum', 'TOTMaximum', 'TOTMinimum', 'LTPC',
+    'CIAMaximum', 'CIAMinimum', 'ESEMaximum', 'ESEMinimum', 'TOTMaximum', 'TOTMinimum', 'LTPC', 'Fees', 'ArrearFees',
   ]);
   for (const s of subjects) {
     sheet.addRow([
       year, BRANCH_CODE[s.branch], s.semester, s.serial, s.code, s.name, s.type === 'Optional' ? 1 : 0, s.category,
       s.internalMax, s.internalMin, s.externalMax, s.externalMin, s.totalMax, s.totalMin,
-      `${s.lecture}-${s.tutorial}-${s.practical}-${s.credits}`,
+      `${s.lecture}-${s.tutorial}-${s.practical}-${s.credits}`, s.examFee, s.arrearFee,
     ]);
   }
   fs.mkdirSync(GENERATED, { recursive: true });

@@ -3,11 +3,15 @@ import { BATCH2022, BranchCode, SubjectData, SUBJECTS, subjectsOf } from '../../
 import { writeSubjectImport } from '../../utils/excel';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
+import { onceConfirm } from '../../utils/confirm';
 
 const BRANCH_NAME: Record<BranchCode, string> = {
   CSE: BATCH2022.branches[0].name,
   ECE: BATCH2022.branches[1].name,
 };
+
+/** Required fields carry a "*" inside their label, so match the label with or without it. */
+const required = (label: string): RegExp => new RegExp('^' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\*?$');
 
 /** Subjects (SU-02): the subject list per academic year and branch. */
 export class SubjectsPage extends BasePage {
@@ -39,6 +43,8 @@ export class SubjectsPage extends BasePage {
   readonly tutorial: Locator;
   readonly practical: Locator;
   readonly credits: Locator;
+  readonly examFee: Locator;
+  readonly arrearFee: Locator;
 
   /** The open import dialog. */
   readonly importDialog: Locator;
@@ -57,10 +63,10 @@ export class SubjectsPage extends BasePage {
     this.status = page.getByRole('status');
     this.alert = page.getByRole('alert');
 
-    this.semester = page.getByLabel('Semester no.', { exact: true });
-    this.serial = page.getByLabel('Serial no.', { exact: true });
-    this.code = page.getByLabel('Subject code', { exact: true });
-    this.name = page.getByLabel('Subject name', { exact: true });
+    this.semester = page.getByLabel(required('Semester no.'));
+    this.serial = page.getByLabel(required('Serial no.'));
+    this.code = page.getByLabel(required('Subject code'));
+    this.name = page.getByLabel(required('Subject name'));
     this.internalMax = page.getByLabel('Maximum Internal marks', { exact: true });
     this.internalMin = page.getByLabel('Minimum Internal marks', { exact: true });
     this.externalMax = page.getByLabel('Maximum External marks', { exact: true });
@@ -71,6 +77,8 @@ export class SubjectsPage extends BasePage {
     this.tutorial = page.getByLabel('Tutorial (T)', { exact: true });
     this.practical = page.getByLabel('Practical (P)', { exact: true });
     this.credits = page.getByLabel('Credits (C)', { exact: true });
+    this.examFee = page.locator('#s-examFee');
+    this.arrearFee = page.locator('#s-arrearFee');
 
     this.importDialog = page.locator('dialog[open]');
   }
@@ -125,6 +133,8 @@ export class SubjectsPage extends BasePage {
     await this.tutorial.fill(String(data.tutorial));
     await this.practical.fill(String(data.practical));
     await this.credits.fill(String(data.credits));
+    await this.examFee.fill(String(data.examFee));
+    await this.arrearFee.fill(String(data.arrearFee));
   }
 
   async expectValues(data: SubjectData): Promise<void> {
@@ -144,6 +154,9 @@ export class SubjectsPage extends BasePage {
     await expect(this.tutorial).toHaveValue(String(data.tutorial));
     await expect(this.practical).toHaveValue(String(data.practical));
     await expect(this.credits).toHaveValue(String(data.credits));
+    // AmountInput may show the fee with or without decimals, so compare as numbers.
+    await expect.poll(async () => Number(await this.examFee.inputValue())).toBe(data.examFee);
+    await expect.poll(async () => Number(await this.arrearFee.inputValue())).toBe(data.arrearFee);
   }
 
   async save(): Promise<void> {
@@ -153,7 +166,7 @@ export class SubjectsPage extends BasePage {
 
   /** Deletes the subject now open, accepting the confirmation. */
   async deleteSelected(): Promise<void> {
-    this.page.once('dialog', (dialog) => void dialog.accept());
+    onceConfirm(this.page, (dialog) => void dialog.accept());
     await this.deleteButton.click();
   }
 
