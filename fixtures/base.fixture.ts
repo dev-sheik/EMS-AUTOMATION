@@ -7,6 +7,10 @@ import { NonLetterGradeClassesPage } from '../pages/setup/NonLetterGradeClassesP
 import { FinalClassificationSchemePage } from '../pages/setup/FinalClassificationSchemePage';
 import { SemesterGradeSchemePage } from '../pages/setup/SemesterGradeSchemePage';
 import { StaffPage } from '../pages/setup/StaffPage';
+import { TransferRejoinHandlingPage } from '../pages/setup/TransferRejoinHandlingPage';
+import { ExamHallsPage } from '../pages/setup/ExamHallsPage';
+import { HolidaysPage } from '../pages/setup/HolidaysPage';
+import { ExamSettingsPage } from '../pages/setup/ExamSettingsPage';
 import { StudentsPage } from '../pages/setup/StudentsPage';
 import { SubjectsPage } from '../pages/setup/SubjectsPage';
 
@@ -21,6 +25,10 @@ type Pages = {
   semesterGradesPage: SemesterGradeSchemePage;
   finalClassificationPage: FinalClassificationSchemePage;
   staffPage: StaffPage;
+  transferRejoinPage: TransferRejoinHandlingPage;
+  examHallsPage: ExamHallsPage;
+  holidaysPage: HolidaysPage;
+  examSettingsPage: ExamSettingsPage;
 };
 
 /** Injects page objects into tests so specs never call `new XPage()` themselves. */
@@ -35,6 +43,10 @@ export const test = base.extend<Pages>({
   semesterGradesPage: async ({ page }, use) => use(new SemesterGradeSchemePage(page)),
   finalClassificationPage: async ({ page }, use) => use(new FinalClassificationSchemePage(page)),
   staffPage: async ({ page }, use) => use(new StaffPage(page)),
+  transferRejoinPage: async ({ page }, use) => use(new TransferRejoinHandlingPage(page)),
+  examHallsPage: async ({ page }, use) => use(new ExamHallsPage(page)),
+  holidaysPage: async ({ page }, use) => use(new HolidaysPage(page)),
+  examSettingsPage: async ({ page }, use) => use(new ExamSettingsPage(page)),
 });
 
 export { expect };

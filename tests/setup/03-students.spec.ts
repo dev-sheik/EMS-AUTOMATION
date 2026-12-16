@@ -205,7 +205,10 @@ test.describe(`Students (SU-03), batch ${year}`, () => {
     const prefix = expectedRegisterNo(first).slice(0, -3);
     await expect(studentsPage.dialog).toContainText('Institution code (Institution Settings)');
     await expect(studentsPage.dialog).toContainText(prefix);
-    await expect(studentsPage.dialog).toContainText(`All ${cse.length} regular students here already have a register number.`);
+    // Whoever has been transferred or rejoined (see Transfer and Rejoin Handling) is no longer in the "regular" group,
+    // so the count of regular students can be lower than the branch; what must hold is that nobody is left to number.
+    await expect(studentsPage.dialog).toContainText(`${cse.length} students in this branch · ${cse.length} already numbered · 0 regular to number now`);
+    await expect(studentsPage.dialog).toContainText(/All \d+ regular students here already have a register number\./);
     await expect(studentsPage.registerConfirm).toBeDisabled();
 
     await studentsPage.dialog.getByLabel('Starting number').fill('');

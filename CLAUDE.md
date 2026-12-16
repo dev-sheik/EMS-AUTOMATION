@@ -33,7 +33,7 @@ fixtures/
   base.fixture.ts  registers every page object as a fixture (staffPage, subjectsPage, ...)
 pages/
   BasePage.ts      abstract; `page` is public; `goto()`; header component
-  setup/ ...       one Page Object per module: <Module>Page.ts (+ BatchSchemePage.ts shared base)
+  setup/ ...       one Page Object per module: <Module>Page.ts (+ shared bases: BatchSchemePage.ts for per-batch schemes, SettingsScreenPage.ts for Institution/Exam Settings)
   exam-preparation/, results/, reports/   stubs, to be built
 tests/<menu>/NN-<module>.spec.ts            numbered like the menu; stubs use test.fixme('to be automated')
 test-data/
@@ -109,6 +109,8 @@ Coding style: comments explain *why* in plain words; descriptive test titles wri
 - Login: refresh tokens are single-use, so **do not share storageState**; use the one shared logged-in page. 5 failed logins lock the account, so **never write wrong-password tests**.
 - Batch-2022 data set (see `test-data/setup`): level UG; category ENG; branches `104` CSE and `106` ECE (**branch codes must be 3 digits**: register number = institution code `7312` + `22` + branch code + serial); 8 subjects (semester 7, plus CS8001 in semester 8); 10 students; institution code `7312`; 6 staff; grade schemes effective 2022.
 - Register numbers are generated per branch in name order (then admission number) through Students > More actions > Register numbers; the institution code must be set first.
+- **Transfers and rejoins are permanent history** (no delete in the UI; the student record cannot be deleted afterwards either). Module 08 therefore never creates students: it moves ONE existing batch-2022 student (Meena Kumari, 22CSE006) CSE -> ECE -> CSE and rejoins her after a break, each step recorded once under a fixed reference (E2E-TR-001, E2E-TR-002, E2E-RJ-001) and only verified on later runs. **Side effect: recording a move sets the student's mode of admission to Transfer/Rejoin, so she is no longer a "regular" student.** Any later module that counts regular students of CSE (nominal roll, strength report, register-number dialog) must expect 5 regular + 1 non-regular, not 6. The Students spec already allows for this.
+- **Exam cycles cannot be deleted** (Exam Settings). The data set adds exactly two (END SEMESTER NOV/DEC 2026 = current, SUPPLEMENTARY DEC 2026); the make-current test switches to the second and back in a try/finally. Number settings ignore typing above the maximum, negatives and fractions (the box keeps its old value); below-minimum and empty values are refused by the server as "<label>: Must be at least N" / "<label>: Enter a number".
 - Delete is refused for records in use (e.g. staff who handle subjects). Departments/boards added through "+" cannot be deleted from the UI.
 
 ## 7. Traps already hit (read before debugging)
@@ -136,24 +138,24 @@ Setup (`tests/setup`):
 | 04 | Non-Letter Grade Classes | done (13) |
 | 05 | Semester Grade Scheme | done (10) |
 | 06 | Final Classification Scheme | done (12) |
-| 07 | Staff | done (22; uncommitted at the time of writing) |
-| 08 | Transfer / Rejoin Handling | **next** (stub) |
-| 09 | Exam Halls | stub |
-| 10 | Holidays | stub |
+| 07 | Staff | done (22) |
+| 08 | Transfer / Rejoin Handling | done (12; uncommitted at the time of writing) |
+| 09 | Exam Halls | done (14) |
+| 10 | Holidays | done (18) |
 | 11 | Institution Settings | done (15) |
-| 12 | Exam Settings | stub |
-| 13 | Result Publication | stub |
+| 12 | Exam Settings | done (22) |
+| 13 | Result Publication | **next** (stub) |
 | 14 | Internal Test Settings | stub |
 | 15 | User Privileges | stub |
 
 Exam Preparation (14 modules), Results (4), Reports (1) and `tests/full-flow/full-flow.spec.ts` are all stubs (`test.fixme`). Login smoke tests (`tests/smoke`, `tests/ui/login`) pass.
 
-Not covered yet, to pick up later: hiding contact/bank details from READ-only users (needs a second login), photo upload on Students, signature uploads on Institution Settings.
+Not covered yet, to pick up later: Holidays "Print list" (it opens the browser print dialog, which blocks a headed run); hiding contact/bank details from READ-only users (needs a second login), photo upload on Students, signature uploads on Institution Settings.
 
 ## 9. Findings already reported to the owner (for the dev team)
 
 - Subjects/Students year filter limitation on an empty system (trap 5).
-- The right-hand panel title is hard-coded as "Dashboard" in `NonLetterGradesPage`, `SchemePage` (Semester Grades and Final Classification) and `StaffPage`.
+- The right-hand panel title is hard-coded as "Dashboard" in `NonLetterGradesPage`, `SchemePage` (Semester Grades and Final Classification), `StaffPage`, `ExamHallsPage` and `HolidaysPage`.
 - The "Must change password" flag appears not to be enforced.
 - The dev team's own spec for the valuation scheme is stale because that form section is hidden.
 

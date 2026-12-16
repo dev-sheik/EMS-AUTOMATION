@@ -7,3 +7,7 @@ export * from './setup/non-letter-grades.data';
 export * from './setup/semester-grades.data';
 export * from './setup/final-classification.data';
 export * from './setup/staff.data';
+export * from './setup/transfer-rejoin.data';
+export * from './setup/exam-halls.data';
+export * from './setup/holidays.data';
+export * from './setup/exam-settings.data';

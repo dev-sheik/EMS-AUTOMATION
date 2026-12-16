@@ -140,6 +140,17 @@ export class StudentsPage extends BasePage {
     await expect(this.email).toHaveValue(data.email);
   }
 
+  /** Opens a batch-2022 student and sets the Status choice (and the semester it applies from), then saves. */
+  async changeStatus(student: StudentData, label: 'Alive' | 'Break' | 'Discontinued', semester?: number): Promise<void> {
+    await this.open();
+    await this.show(student.branch);
+    await this.studentButton(student.name).click();
+    await expect(this.name).toHaveValue(student.name);
+    await this.group('Status').getByLabel(label, { exact: true }).check();
+    if (semester !== undefined) await this.page.locator('#stu-statusSemester').fill(String(semester));
+    await this.save();
+  }
+
   async save(): Promise<void> {
     await this.saveButton.click();
     await expect(this.status, `Save failed: ${await this.alert.allTextContents()}`).toHaveText('SAVED');
