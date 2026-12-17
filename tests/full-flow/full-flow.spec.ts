@@ -7,12 +7,14 @@ import { ensureExamSettings } from '../../utils/ensure/ensureExamSettings';
 import { ensureFinalClassification } from '../../utils/ensure/ensureFinalClassification';
 import { ensureHolidays } from '../../utils/ensure/ensureHolidays';
 import { ensureInstitutionSettings } from '../../utils/ensure/ensureInstitutionSettings';
+import { ensureInternalTestSettings } from '../../utils/ensure/ensureInternalTestSettings';
 import { ensureNonLetterGrades } from '../../utils/ensure/ensureNonLetterGrades';
 import { ensureProgrammes } from '../../utils/ensure/ensureProgrammes';
 import { ensureSemesterGrades } from '../../utils/ensure/ensureSemesterGrades';
 import { ensureStaff } from '../../utils/ensure/ensureStaff';
 import { ensureStudents } from '../../utils/ensure/ensureStudents';
 import { ensureSubjects } from '../../utils/ensure/ensureSubjects';
+import { ensureUserPrivileges } from '../../utils/ensure/ensureUserPrivileges';
 import { AUTOMATED_THROUGH_SEMESTER, semesterSteps } from '../../utils/flow/conductSemester';
 
 /**
@@ -34,6 +36,8 @@ const SETUP: readonly { name: string; run: (page: Page) => Promise<unknown> }[] 
   { name: 'Holidays', run: ensureHolidays },
   { name: 'Institution Settings', run: ensureInstitutionSettings },
   { name: 'Exam Settings, with the 8 semester exam cycles', run: ensureExamSettings },
+  { name: 'Internal Test Settings', run: ensureInternalTestSettings },
+  { name: 'User Privileges', run: ensureUserPrivileges },
 ];
 
 test.describe(`Full flow: batch ${BATCH_YEAR} from setup to graduation`, () => {
