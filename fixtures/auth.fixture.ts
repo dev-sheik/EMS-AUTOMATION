@@ -4,6 +4,10 @@ import { DashboardPage } from '../pages/DashboardPage';
 import { LoginPage } from '../pages/LoginPage';
 import { test as base, expect } from './base.fixture';
 
+/** Every test is recorded as a video unless RECORD_VIDEO=false. */
+const RECORD_VIDEO = process.env.RECORD_VIDEO !== 'false';
+const VIDEO_SIZE = { width: 1280, height: 800 };
+
 /**
  * One browser, one window and one sign-in for the whole run.
  * The window is opened and the administrator signs in once per worker; every test then reuses
@@ -38,10 +42,18 @@ export const test = base.extend<{ keepEvidence: void }, { sharedPage: Page }>({
     await use(sharedPage);
   },
 
-  // The shared window has no per-test screenshot, so keep one when a test fails.
+  // The shared window is opened by hand, so Playwright's own `video` setting does not apply to it: record each test
+  // with the page's screencast and attach it as "video" (the HTML report's Videos section). Also keep a screenshot
+  // when a test fails.
   keepEvidence: [
     async ({ page }, use, testInfo) => {
+      const videoPath = testInfo.outputPath('video.webm');
+      const recording = RECORD_VIDEO ? await page.screencast.start({ path: videoPath, size: VIDEO_SIZE }).then(() => true, () => false) : false;
       await use();
+      // A crashed page cannot hand over its video; the test's own failure is what matters then.
+      if (recording && (await page.screencast.stop().then(() => true, () => false))) {
+        await testInfo.attach('video', { path: videoPath, contentType: 'video/webm' });
+      }
       if (testInfo.status !== testInfo.expectedStatus) {
         await testInfo.attach('screenshot-on-failure', {
           body: await page.screenshot(),

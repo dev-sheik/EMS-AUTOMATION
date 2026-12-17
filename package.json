@@ -19,6 +19,9 @@
     "test:reports": "playwright test --project=reports",
     "test:full": "playwright test --project=full-flow",
     "test:local": "powershell -ExecutionPolicy Bypass -File scripts/run-local.ps1",
+    "report:publish": "node scripts/publish-report.mjs",
+    "report:email": "node scripts/send-report-email.mjs",
+    "report:share": "node scripts/publish-report.mjs && node scripts/send-report-email.mjs",
     "test:headed": "playwright test --headed",
     "test:debug": "playwright test --debug",
     "test:cross": "playwright test --project=ui-chromium --project=ui-firefox --project=ui-webkit",
@@ -34,6 +37,7 @@
   "devDependencies": {
     "@playwright/test": "^1.49.0",
     "@types/node": "^22.0.0",
+    "@types/nodemailer": "^8.0.2",
     "@typescript-eslint/eslint-plugin": "^8.0.0",
     "@typescript-eslint/parser": "^8.0.0",
     "allure-commandline": "^2.30.0",
@@ -43,7 +47,9 @@
     "eslint": "^8.57.0",
     "eslint-plugin-playwright": "^2.0.0",
     "exceljs": "^4.4.0",
+    "nodemailer": "^10.6.7",
     "prettier": "^3.3.0",
+    "surge": "^0.59.0",
     "typescript": "^5.6.0"
   }
 }

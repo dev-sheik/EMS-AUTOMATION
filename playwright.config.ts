@@ -23,6 +23,8 @@ export default defineConfig({
     ['html', { outputFolder: 'reports/playwright-report', open: 'never' }],
     ['allure-playwright', { resultsDir: 'reports/allure-results' }],
     ['junit', { outputFile: 'reports/junit.xml' }],
+    // Read by scripts/send-report-email.mjs for the pass/fail summary.
+    ['json', { outputFile: 'reports/results.json' }],
     ...(isCI ? ([['github']] as const) : []),
   ],
 

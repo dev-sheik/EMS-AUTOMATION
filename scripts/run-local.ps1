@@ -23,7 +23,9 @@ param(
   [switch]$Headless,
   [switch]$KeepApp,
   # Skip the database / migration / shared-package steps when nothing in the app changed (faster start).
-  [switch]$SkipPrepare
+  [switch]$SkipPrepare,
+  # Do not publish the report to Surge or email it after the run.
+  [switch]$NoShare
 )
 
 $ErrorActionPreference = 'Stop'
@@ -121,5 +123,19 @@ try {
     & taskkill.exe /PID $app.Id /T /F 2>$null | Out-Null
     Stop-PortOwners $ports
   }
+}
+
+# --- 4. Share the report: publish to Surge, then email the summary and link ----------------------------------------
+# Each step runs only when its settings are in .env, and a sharing problem never changes the test result.
+if (-not $NoShare) {
+  if ($settings['SURGE_LOGIN'] -and $settings['SURGE_TOKEN']) {
+    & node scripts/publish-report.mjs
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'Publishing the report to Surge failed (see above).' }
+  } else { Write-Host 'Report not published: SURGE_LOGIN / SURGE_TOKEN are not set in .env.' }
+
+  if ($settings['SMTP_USER'] -and $settings['SMTP_PASS'] -and $settings['REPORT_TO']) {
+    & node scripts/send-report-email.mjs
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'Sending the report email failed (see above).' }
+  } else { Write-Host 'Report not emailed: SMTP_USER / SMTP_PASS / REPORT_TO are not set in .env.' }
 }
 exit $exitCode
