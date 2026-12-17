@@ -255,11 +255,11 @@ export class StudentsPage extends BasePage {
     if (await this.hasYear(BATCH2022.year)) return 'verified';
 
     const opener = studentsOf('CSE')[0] as StudentData;
-    const file = await writeStudentImport('students-2022-opener.xlsx', BATCH2022.year, [opener]);
+    const file = await writeStudentImport(`students-${BATCH2022.year}-opener.xlsx`, BATCH2022.year, [opener]);
     await this.importWorkbook(file, 1);
 
     await this.open();
-    expect(await this.hasYear(BATCH2022.year), 'batch 2022 should now be offered').toBe(true);
+    expect(await this.hasYear(BATCH2022.year), `batch ${BATCH2022.year} should now be offered`).toBe(true);
     return 'created';
   }
 
@@ -289,7 +289,7 @@ export class StudentsPage extends BasePage {
 
   /** Year 2022, every student, then register numbers for both branches. */
   async ensureAll(): Promise<Record<string, EnsureResult>> {
-    const result: Record<string, EnsureResult> = { 'year 2022': await this.ensureYear() };
+    const result: Record<string, EnsureResult> = { [`year ${BATCH2022.year}`]: await this.ensureYear() };
     for (const student of STUDENTS) result[student.admissionNo] = await this.ensureStudent(student);
     for (const branch of ['CSE', 'ECE'] as const) result[`register numbers ${branch}`] = await this.ensureRegisterNumbers(branch);
     return result;

@@ -1,12 +1,12 @@
 import { BATCH_YEAR } from '../../config';
 import { BranchCode } from './programmes-branches.data';
-import { STUDENTS, StudentData } from './students.data';
+import { STUDENTS, StudentData, admissionNoOf } from './students.data';
 
 /**
  * A transfer or rejoin is kept as permanent history and cannot be deleted from the screen, so this module never adds
  * students. It moves one existing batch-2022 student out and back, and each step is recorded once under a fixed reference.
  */
-export const MOVING_STUDENT: StudentData = STUDENTS.find((s) => s.admissionNo === '22CSE006')!;
+export const MOVING_STUDENT: StudentData = STUDENTS.find((s) => s.admissionNo === admissionNoOf('CSE', 6))!;
 
 export interface MovementData {
   /** Order / reference no. A step whose reference is already in the student's history is verified, not repeated. */

@@ -1,3 +1,5 @@
+import { BATCH_YEAR } from '../../config';
+
 /**
  * User Privileges (SU-16): sign-in accounts, their roles, and per-module overrides of what the roles give.
  *
@@ -43,10 +45,10 @@ export const ADMIN_LOGIN_ID = 'admin';
 
 export const APP_USERS: readonly UserData[] = [
   {
-    loginId: 'coe.2022',
-    name: 'Controller of Examinations 2022',
+    loginId: `coe.${BATCH_YEAR}`,
+    name: `Controller of Examinations ${BATCH_YEAR}`,
     active: false,
-    commencesOn: '2022-06-01',
+    commencesOn: `${BATCH_YEAR}-06-01`,
     expiresOn: '',
     mustChangePassword: false,
     roles: ['Controller of Examinations'],
@@ -56,14 +58,14 @@ export const APP_USERS: readonly UserData[] = [
     setupVisible: '15 of 16 visible',
   },
   {
-    loginId: 'examcell.2022',
-    name: 'Exam Cell Assistant 2022',
+    loginId: `examcell.${BATCH_YEAR}`,
+    name: `Exam Cell Assistant ${BATCH_YEAR}`,
     active: true,
-    commencesOn: '2022-06-01',
-    expiresOn: '2022-12-31',
+    commencesOn: `${BATCH_YEAR}-06-01`,
+    expiresOn: `${BATCH_YEAR}-12-31`,
     mustChangePassword: false,
     roles: ['Exam Office Staff'],
-    overrides: [{ module: 'Result Publication', level: 'Allow', until: '2022-12-31', reason: 'Publishes the semester 1 results', roleGives: 'no access' }],
+    overrides: [{ module: 'Result Publication', level: 'Allow', until: `${BATCH_YEAR}-12-31`, reason: 'Publishes the semester 1 results', roleGives: 'no access' }],
     status: 'Expired',
     // The role reads SU-01 to SU-11 (10 modules); the override adds Result Publication.
     setupVisible: '11 of 16 visible',
@@ -72,9 +74,9 @@ export const APP_USERS: readonly UserData[] = [
 
 /** The edit made (and then undone) on the first account. */
 export const USER_EDIT = {
-  name: 'Controller of Examinations 2022 (edited)',
+  name: `Controller of Examinations ${BATCH_YEAR} (edited)`,
   addRole: 'Exam Office Staff',
-  override: { module: 'Exam Settings', level: 'Deny', until: '2023-05-31', reason: 'Settings frozen during semester 1', roleGives: 'full' } satisfies OverrideData,
+  override: { module: 'Exam Settings', level: 'Deny', until: `${BATCH_YEAR + 1}-05-31`, reason: 'Settings frozen during semester 1', roleGives: 'full' } satisfies OverrideData,
   // Both roles together give 15 Setup modules; the override takes Exam Settings away.
   setupVisible: '14 of 16 visible',
 } as const;

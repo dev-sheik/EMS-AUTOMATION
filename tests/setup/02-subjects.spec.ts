@@ -159,7 +159,7 @@ test.describe(`Subjects (SU-02), batch ${year}`, () => {
     await ensureDataSet(subjectsPage);
     await subjectsPage.open();
 
-    const file = await writeSubjectImport('subjects-2022-duplicate.xlsx', year, [cloud]);
+    const file = await writeSubjectImport(`subjects-${year}-duplicate.xlsx`, year, [cloud]);
     await subjectsPage.openImportDialog();
     await subjectsPage.chooseImportFile(file);
 

@@ -2,7 +2,7 @@ import { BranchCode } from '../setup/programmes-branches.data';
 import { ExamCycleData } from '../setup/exam-settings.data';
 import { HOLIDAYS } from '../setup/holidays.data';
 import { INTERNAL_TESTS, InternalTestData } from '../setup/internal-test-settings.data';
-import { STUDENTS, StudentData, expectedRegisterNo, studentsOf } from '../setup/students.data';
+import { STUDENTS, StudentData, admissionNoOf, expectedRegisterNo, studentsOf } from '../setup/students.data';
 import { SubjectData, subjectByCode, subjectsOfSemester } from '../setup/subjects.data';
 import { arrearsWrittenIn, internalMark } from '../results/marks-plan.data';
 import { examStartDate } from './exam-timetable.data';
@@ -130,11 +130,11 @@ export interface TestAbsence {
  * the internal mark (which is entered whole, see above), so the marks plan is untouched by these.
  */
 export const TEST_ABSENCES: readonly TestAbsence[] = [
-  { semester: 1, testCode: 'CIA1', admissionNo: '22ECE003', subjectCode: 'EC1002', why: 'Naveen Kumar was ill on the day' },
-  { semester: 1, testCode: 'CIA2', admissionNo: '22CSE003', subjectCode: 'CS1003', why: 'Bharath Kumar missed the bus' },
-  { semester: 1, testCode: 'CIA2', admissionNo: '22CSE005', subjectCode: 'CS1003', why: 'Arun Prasad was at a sports meet' },
-  { semester: 2, testCode: 'CIA1', admissionNo: '22CSE004', subjectCode: 'CS2002', why: 'Divya Lakshmi was on medical leave' },
-  { semester: 5, testCode: 'CIA2', admissionNo: '22ECE004', subjectCode: 'EC5001', why: 'Gayathri Devi was absent (the paper she later fails twice)' },
+  { semester: 1, testCode: 'CIA1', admissionNo: admissionNoOf('ECE', 3), subjectCode: 'EC1002', why: 'Naveen Kumar was ill on the day' },
+  { semester: 1, testCode: 'CIA2', admissionNo: admissionNoOf('CSE', 3), subjectCode: 'CS1003', why: 'Bharath Kumar missed the bus' },
+  { semester: 1, testCode: 'CIA2', admissionNo: admissionNoOf('CSE', 5), subjectCode: 'CS1003', why: 'Arun Prasad was at a sports meet' },
+  { semester: 2, testCode: 'CIA1', admissionNo: admissionNoOf('CSE', 4), subjectCode: 'CS2002', why: 'Divya Lakshmi was on medical leave' },
+  { semester: 5, testCode: 'CIA2', admissionNo: admissionNoOf('ECE', 4), subjectCode: 'EC5001', why: 'Gayathri Devi was absent (the paper she later fails twice)' },
 ];
 
 const studentOf = (admissionNo: string): StudentData => STUDENTS.find((s) => s.admissionNo === admissionNo) as StudentData;

@@ -71,7 +71,7 @@ test.describe(`Staff (SU-07), batch ${BATCH_YEAR}`, () => {
 
   test('a subject that is already assigned cannot be ticked again', async ({ staffPage: staff }) => {
     await staff.openMember(first);
-    await staff.page.getByLabel('Year', { exact: true }).selectOption(String(2022));
+    await staff.page.getByLabel('Year', { exact: true }).selectOption(String(BATCH_YEAR));
     await staff.page.getByLabel('Course', { exact: true }).selectOption({ label: (await staff.page.getByLabel('Course', { exact: true }).locator('option').allInnerTexts()).find((o) => o.startsWith(DEPARTMENTS[0]))! });
     await expect(staff.handlingPicker.getByRole('checkbox', { name: /CS7001/ })).toBeDisabled();
     await expect(staff.handlingPicker.getByRole('checkbox', { name: /CS7003/ })).toBeEnabled();

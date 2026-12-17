@@ -120,6 +120,6 @@ export const EDITED_TEMPORARY_INTERNAL_TEST: InternalTestData = {
   hasTqa: true,
   hasAttendance: true,
   theory: marks(30, 10, 2),
-  closureDate: '2022-10-15',
+  closureDate: `${BATCH2022.year}-10-15`,
   prescribedHours: 40,
 };

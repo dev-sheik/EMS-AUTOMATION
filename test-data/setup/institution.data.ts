@@ -1,3 +1,5 @@
+import { BATCH_YEAR } from '../../config';
+
 /** The 4-digit code every register number starts with (Institution Settings). */
 export const INSTITUTION_CODE = '7312';
 
@@ -48,15 +50,18 @@ const details: SettingsGroupData = {
   },
 };
 
-/** The odd semester the 2022 batch sits its final exams in. */
+/** The calendar year of the attendance calendar: four years after the batch started (2026 for batch 2022). */
+const FINAL_YEAR = BATCH_YEAR + 4;
+
+/** The odd semester the batch sits its final exams in. */
 const attendance: SettingsGroupData = {
   group: 'Attendance calendar',
   values: {
-    'Academic year': 2026,
+    'Academic year': FINAL_YEAR,
     Semester: 'Odd',
-    From: '2026-07-01',
-    To: '2026-11-30',
-    'Attendance date': '2026-09-15',
+    From: `${FINAL_YEAR}-07-01`,
+    To: `${FINAL_YEAR}-11-30`,
+    'Attendance date': `${FINAL_YEAR}-09-15`,
     'Day order': 'II',
     'Working days per week': 6,
     'Hours per day': 7,

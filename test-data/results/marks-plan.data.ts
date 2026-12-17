@@ -1,4 +1,4 @@
-import { STUDENTS, StudentData } from '../setup/students.data';
+import { STUDENTS, StudentData, admissionNoOf } from '../setup/students.data';
 import { SubjectData, subjectByCode } from '../setup/subjects.data';
 
 /**
@@ -29,7 +29,7 @@ export interface PlannedOutcome {
 
 export const PLANNED_OUTCOMES: readonly PlannedOutcome[] = [
   {
-    admissionNo: '22CSE003', // Bharath Kumar
+    admissionNo: admissionNoOf('CSE', 3), // Bharath Kumar
     subjectCode: 'CS1003',
     attempts: [
       { cycle: 1, result: 'FAIL', external: 22 },
@@ -38,7 +38,7 @@ export const PLANNED_OUTCOMES: readonly PlannedOutcome[] = [
     why: 'an ordinary arrear: failed in semester 1, cleared at the next exam (the semester 2 cycle)',
   },
   {
-    admissionNo: '22ECE003', // Naveen Kumar
+    admissionNo: admissionNoOf('ECE', 3), // Naveen Kumar
     subjectCode: 'EC2002',
     attempts: [
       { cycle: 2, result: 'ABSENT' },
@@ -47,7 +47,7 @@ export const PLANNED_OUTCOMES: readonly PlannedOutcome[] = [
     why: 'absent for an end-semester paper (marked absent in attendance), cleared as an arrear in the semester 3 cycle',
   },
   {
-    admissionNo: '22CSE005', // Arun Prasad
+    admissionNo: admissionNoOf('CSE', 5), // Arun Prasad
     subjectCode: 'CS3006',
     attempts: [
       { cycle: 3, result: 'FAIL', external: 15 },
@@ -56,7 +56,7 @@ export const PLANNED_OUTCOMES: readonly PlannedOutcome[] = [
     why: 'a failed laboratory (external below 20 of 40), cleared in the semester 4 cycle',
   },
   {
-    admissionNo: '22ECE004', // Gayathri Devi
+    admissionNo: admissionNoOf('ECE', 4), // Gayathri Devi
     subjectCode: 'EC5001',
     attempts: [
       { cycle: 5, result: 'FAIL', external: 24 },
@@ -66,7 +66,7 @@ export const PLANNED_OUTCOMES: readonly PlannedOutcome[] = [
     why: 'a repeated failure: failed in semester 5 and again as an arrear in semester 6, cleared in semester 7',
   },
   {
-    admissionNo: '22CSE004', // Divya Lakshmi
+    admissionNo: admissionNoOf('CSE', 4), // Divya Lakshmi
     subjectCode: 'CS7002',
     attempts: [
       { cycle: 7, result: 'FAIL', external: 25 },
@@ -79,16 +79,16 @@ export const PLANNED_OUTCOMES: readonly PlannedOutcome[] = [
 
 /** How well each student does, as a fraction of the maximum (the plan's only "randomness", fixed). */
 const ABILITY: Record<string, number> = {
-  '22CSE001': 0.9, // Karthik Raja: distinction
-  '22CSE002': 0.86, // Anitha Devi: distinction
-  '22CSE003': 0.62, // Bharath Kumar: one arrear
-  '22CSE004': 0.78, // Divya Lakshmi: supplementary after semester 8
-  '22CSE005': 0.7, // Arun Prasad: one arrear (a lab)
-  '22CSE006': 0.75, // Meena Kumari: transferred and rejoined
-  '22ECE001': 0.8, // Suresh Babu: first class
-  '22ECE002': 0.88, // Priya Dharshini: distinction
-  '22ECE003': 0.64, // Naveen Kumar: absent once
-  '22ECE004': 0.72, // Gayathri Devi: failed twice
+  [admissionNoOf('CSE', 1)]: 0.9, // Karthik Raja: distinction
+  [admissionNoOf('CSE', 2)]: 0.86, // Anitha Devi: distinction
+  [admissionNoOf('CSE', 3)]: 0.62, // Bharath Kumar: one arrear
+  [admissionNoOf('CSE', 4)]: 0.78, // Divya Lakshmi: supplementary after semester 8
+  [admissionNoOf('CSE', 5)]: 0.7, // Arun Prasad: one arrear (a lab)
+  [admissionNoOf('CSE', 6)]: 0.75, // Meena Kumari: transferred and rejoined
+  [admissionNoOf('ECE', 1)]: 0.8, // Suresh Babu: first class
+  [admissionNoOf('ECE', 2)]: 0.88, // Priya Dharshini: distinction
+  [admissionNoOf('ECE', 3)]: 0.64, // Naveen Kumar: absent once
+  [admissionNoOf('ECE', 4)]: 0.72, // Gayathri Devi: failed twice
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));

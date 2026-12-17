@@ -18,14 +18,20 @@ export interface StudentData {
   email: string;
 }
 
+/** The last two digits of the batch year, e.g. "22": admission numbers start with them. */
+const BATCH_YY = String(BATCH2022.year).slice(-2);
+
+/** A student's admission number from branch and serial, e.g. ('CSE', 3) -> "22CSE003" for batch 2022. */
+export const admissionNoOf = (branch: BranchCode, n: number): string => `${BATCH_YY}${branch}${String(n).padStart(3, '0')}`;
+
 const student = (branch: BranchCode, n: number, name: string, initial: string, gender: 'Male' | 'Female', dateOfBirth: string, guardianName: string): StudentData => ({
   branch,
-  admissionNo: `22${branch}${String(n).padStart(3, '0')}`,
+  admissionNo: admissionNoOf(branch, n),
   name,
   initial,
   gender,
   dateOfBirth,
-  admissionDate: '2022-08-01',
+  admissionDate: `${BATCH2022.year}-08-01`,
   rollNo: String(n).padStart(3, '0'),
   section: 'A',
   guardianName,

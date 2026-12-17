@@ -240,11 +240,11 @@ export class SubjectsPage extends BasePage {
     if (await this.hasYear(BATCH2022.year)) return 'verified';
 
     const opener = subjectsOf('CSE')[0] as SubjectData;
-    const file = await writeSubjectImport('subjects-2022-opener.xlsx', BATCH2022.year, [opener]);
+    const file = await writeSubjectImport(`subjects-${BATCH2022.year}-opener.xlsx`, BATCH2022.year, [opener]);
     await this.importWorkbook(file, 1);
 
     await this.open();
-    expect(await this.hasYear(BATCH2022.year), 'batch 2022 should now be offered').toBe(true);
+    expect(await this.hasYear(BATCH2022.year), `batch ${BATCH2022.year} should now be offered`).toBe(true);
     return 'created';
   }
 
@@ -299,7 +299,7 @@ export class SubjectsPage extends BasePage {
 
   /** Programmes first (needs the branches), then year 2022, then every subject of the data set. */
   async ensureAll(): Promise<Record<string, EnsureResult>> {
-    const result: Record<string, EnsureResult> = { 'year 2022': await this.ensureYear() };
+    const result: Record<string, EnsureResult> = { [`year ${BATCH2022.year}`]: await this.ensureYear() };
     for (const branch of ['CSE', 'ECE'] as const) Object.assign(result, await this.ensureBranchSubjects(branch));
     return result;
   }

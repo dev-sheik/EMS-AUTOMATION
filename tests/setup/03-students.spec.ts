@@ -229,7 +229,7 @@ test.describe(`Students (SU-03), batch ${year}`, () => {
     await ensureDataSet(studentsPage);
     await studentsPage.open();
 
-    const file = await writeStudentImport('students-2022-duplicate.xlsx', year, [first]);
+    const file = await writeStudentImport(`students-${year}-duplicate.xlsx`, year, [first]);
     await studentsPage.openImportDialog();
     await studentsPage.chooseImportFile(file);
 

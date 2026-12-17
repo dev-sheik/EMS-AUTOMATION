@@ -1,3 +1,4 @@
+import { BATCH2022 } from '../setup/programmes-branches.data';
 import { STUDENTS, StudentData } from '../setup/students.data';
 import { AttemptCycle } from './marks-plan.data';
 import { MarkLine, SheetResult, branchNameOf, markLinesOf } from './mark-entry.data';
@@ -31,7 +32,7 @@ export const studentsOfCycle = (attempt: AttemptCycle): StudentData[] => STUDENT
 /** The student card above the table. */
 export const studentCard = (student: StudentData, semesterNo: number) => ({
   Programme: branchNameOf(student.branch),
-  Batch: '2022',
+  Batch: String(BATCH2022.year),
   Semester: String(semesterNo),
   'Roll no.': student.rollNo,
 });

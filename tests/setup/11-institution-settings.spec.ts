@@ -5,6 +5,8 @@ import { onceConfirm } from '../../utils/confirm';
 
 const DETAILS = 'Institution details';
 const ATTENDANCE = 'Attendance calendar';
+/** A value of the data set's attendance calendar, as text. */
+const attendanceValue = (label: string): string => String(INSTITUTION_SETTINGS.find((g) => g.group === ATTENDANCE)!.values[label]);
 const LOGO_LEFT = { key: 'institution.logoLeft', label: 'Institution logo (left side)' };
 const LOGO_RIGHT = { key: 'institution.logoRight', label: 'Institution logo (right side)' };
 
@@ -108,12 +110,14 @@ test.describe(`Institution Settings (SU-12), batch ${BATCH_YEAR}`, () => {
 
   test('an attendance end date before the start date is refused', async ({ institutionSettingsPage: settings }) => {
     await settings.openFresh(ATTENDANCE);
-    await settings.field('To').fill('2026-06-01');
+    // Before the calendar's start (From) in the data set, whatever the batch year.
+    const saved = attendanceValue('To');
+    await settings.field('To').fill(`${saved.slice(0, 4)}-06-01`);
     await settings.saveButton.click();
     await settings.expectRefusal('The end date must not be before the start date');
 
     await settings.openFresh(ATTENDANCE);
-    expect(await settings.read('To')).toBe('2026-11-30');
+    expect(await settings.read('To')).toBe(saved);
   });
 
   test('changing group with unsaved edits asks first: Cancel stays, OK discards', async ({ institutionSettingsPage: settings }) => {
