@@ -66,6 +66,7 @@ ADMIN_PASSWORD=<the admin password of the target environment>
 | One test by title | add `-g "part of the title"` |
 | A whole menu folder | `npm run test:setup` (also `test:exam-preparation`, `test:results`, `test:reports`) |
 | Full end-to-end flow | `npm run test:full` |
+| Full flow on a freshly started local app | `npm run test:local` (see "Setting up another tester's PC") |
 | Quality gates | `npm run typecheck` and `npm run lint` (must be clean; only the 2 known `no-conditional-in-test` warnings in `11-institution-settings.spec.ts` are tolerated) |
 
 Config facts (`playwright.config.ts`): one project per menu folder (`setup`, `exam-preparation`, `results`, `reports`, `full-flow`) plus `smoke`, `ui-chromium/firefox/webkit`; `workers: 1`, `fullyParallel: false`, test timeout 240 s; headed unless `CI` or `HEADLESS=true`; `slowMo` = `SLOW_MO` env var, default **700 ms** (keep it slow).
@@ -83,6 +84,41 @@ then read `suites[].specs[].tests[].annotations` from that file.
 1. Clone the dev repo somewhere outside this repo. Use its README for exact steps; what worked here: copy its `.env.example` to `.env`, set `POSTGRES_PORT` to a **free** port (5436 was used because the owner's own container holds 5435), start the DB with `npm run db:up`, `npm install`, **build the shared package first** (`npm run build -w @ems/shared`, otherwise the seed fails), run migrations (`npm run db:deploy`), seed the admin with `SEED_ADMIN_PASSWORD=<throwaway> npm run db:seed`, then `npm run dev`.
 2. Client is http://localhost:5173, API http://localhost:4000/api. Put the same admin password into this repo's `.env`.
 3. Docker Desktop must be running first. After a reboot the containers come back by themselves; the dev servers do not.
+
+### Setting up another tester's PC
+
+Each tester runs the same automation code against their **own** local EMS app and database. The admin password differs per database, so it lives only in each tester's own `.env` (gitignored), never in the repo.
+
+1. **Install once:** Node.js 24 or newer (the dev app asks for 24+), Docker Desktop (start it first), Git.
+2. **The EMS app (first time only):**
+   ```powershell
+   git clone https://github.com/srinivasansuit/ems.git ems-app
+   cd ems-app
+   Copy-Item .env.example .env
+   ```
+   If port 5435 is taken on that PC, change `POSTGRES_PORT` in `ems-app\.env` to a free port (e.g. 5436) and the same port inside `DATABASE_URL`. Then:
+   ```powershell
+   npm install
+   npm run db:up
+   npm run build -w @ems/shared
+   npm run db:generate
+   npm run db:deploy
+   $env:SEED_ADMIN_PASSWORD = '<admin password for THIS PC>'
+   npm run db:seed
+   ```
+3. **The automation:** `git pull`, `npm install`, `npx playwright install`, `Copy-Item .env.example .env`, then set in `.env`:
+   ```
+   EMS_APP_DIR=<folder of that PC's ems-app>
+   ADMIN_PASSWORD=<the password used for db:seed>
+   ```
+   Leave `EMS_BASE_URL` / `EMS_API_URL` as they are.
+4. **Run:** `npm run test:local` (`scripts/run-local.ps1`). It stops any Node process on the EMS ports (5173/4000; never Docker containers), starts that PC's app fresh (db:up, shared build, migrations, `npm run dev`), runs the full flow headed, then stops the app. Options: `-- -Tests tests/setup -Project setup`, `-KeepApp`, `-SkipPrepare`, `-Headless`.
+
+If it fails:
+- **Login refused:** `ADMIN_PASSWORD` in `.env` does not match that database's seed password. Fix it; do not keep retrying (5 failures lock the account).
+- **"Port held by ...":** something other than Node holds 5173 or 4000. Close it.
+- **App does not start:** read `test-results\ems-app-dev.log` (usually Docker not running or Node older than 24).
+- **"running scripts is disabled":** run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
 
 ## 5. How a module is written (follow this order, every time)
 
