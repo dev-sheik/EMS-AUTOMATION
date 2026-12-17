@@ -79,7 +79,9 @@ export function examSessions(semester: number): ExamSessionData[] {
   for (const entry of timetableOfSemester(semester)) {
     const key = `${entry.examDate}|${entry.session}`;
     const slot = bySlot.get(key) ?? { date: entry.examDate, session: entry.session, papers: [], written: false };
-    const students = expectedRoll(entry.subject.branch, semester).map((line) => ({
+    // A regular paper is written by everyone on the roll; an arrear paper only by those who carry it.
+    const writers = expectedRoll(entry.subject.branch, semester).filter((line) => !entry.arrear || line.arrears.some((a) => a.code === entry.subject.code));
+    const students = writers.map((line) => ({
       student: line.student,
       registerNo: line.registerNo,
       branch: entry.subject.branch,
