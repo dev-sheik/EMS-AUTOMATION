@@ -29,9 +29,13 @@ export const env: EnvConfig = {
 /** Fixed batch year used by every automated data set (see the idempotent "ensure" rule). */
 export const BATCH_YEAR = 2022;
 
-/** Secrets come only from environment variables, never from source. */
+/**
+ * Secrets come only from environment variables, never from source. The shared dev server (TEST_ENV=dev) has its own
+ * admin password, ADMIN_PASSWORD_DEV, so a local password is never tried there (5 wrong tries lock the account).
+ */
+export const PASSWORD_VARIABLE = envName === 'dev' ? 'ADMIN_PASSWORD_DEV' : 'ADMIN_PASSWORD';
 export const credentials = {
-  adminLogin: process.env.ADMIN_LOGIN || 'admin',
-  adminPassword: process.env.ADMIN_PASSWORD ?? '',
+  adminLogin: (envName === 'dev' ? process.env.ADMIN_LOGIN_DEV : undefined) || process.env.ADMIN_LOGIN || 'admin',
+  adminPassword: process.env[PASSWORD_VARIABLE] ?? '',
   apiToken: process.env.API_TOKEN ?? '',
 };

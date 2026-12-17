@@ -40,8 +40,12 @@ foreach ($line in Get-Content $envFile) {
   if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') { $settings[$Matches[1]] = $Matches[2].Trim().Trim('"').Trim("'") }
 }
 $appDir = $settings['EMS_APP_DIR']
-if (-not $appDir -or -not (Test-Path (Join-Path $appDir 'package.json'))) { throw "EMS_APP_DIR in .env must be the folder of your local EMS app (the one with package.json). Now: '$appDir'" }
-if (-not $settings['ADMIN_PASSWORD']) { throw 'ADMIN_PASSWORD in .env is empty: put the admin password of YOUR local EMS database there.' }
+# Without EMS_APP_DIR, an "ems-app" folder next to this project is used.
+if (-not $appDir) { $appDir = Join-Path (Split-Path -Parent $root) 'ems-app' }
+if (-not (Test-Path (Join-Path $appDir 'package.json'))) { throw "EMS_APP_DIR in .env must be the folder of your local EMS app (the one with package.json). Now: '$appDir'" }
+# The password may live in .env or only in this terminal ($env:ADMIN_PASSWORD = '...'), for those who keep it out of files.
+if (-not $settings['ADMIN_PASSWORD']) { $settings['ADMIN_PASSWORD'] = $env:ADMIN_PASSWORD }
+if (-not $settings['ADMIN_PASSWORD']) { throw "ADMIN_PASSWORD is not set: put it in .env, or run `$env:ADMIN_PASSWORD = '<password>' first in this terminal." }
 
 $baseUrl = if ($settings['EMS_BASE_URL']) { $settings['EMS_BASE_URL'] } else { 'http://localhost:5173' }
 $apiUrl = if ($settings['EMS_API_URL']) { $settings['EMS_API_URL'] } else { 'http://localhost:4000/api' }
@@ -76,7 +80,19 @@ function Invoke-InApp([string]$Command) {
 }
 
 if (-not $SkipPrepare) {
-  Invoke-InApp 'npm run db:up'                 # starts only this app's own DB container (its .env POSTGRES_PORT)
+  # The app's database port, from DATABASE_URL in the app's own .env. When something already listens there (a
+  # database container started earlier), it is used as it is; otherwise the app's own container is started.
+  $dbPort = $null
+  $appEnv = Join-Path $appDir '.env'
+  if (Test-Path $appEnv) {
+    $dbLine = Get-Content $appEnv | Where-Object { $_ -match '^\s*DATABASE_URL\s*=' } | Select-Object -First 1
+    if ($dbLine -match '@[^:/]+:(\d+)/') { $dbPort = [int]$Matches[1] }
+  }
+  if ($dbPort -and (Get-NetTCPConnection -LocalPort $dbPort -State Listen -ErrorAction SilentlyContinue)) {
+    Write-Host "Database already running on port $dbPort; not starting another one."
+  } else {
+    Invoke-InApp 'npm run db:up'               # starts only this app's own DB container
+  }
   Invoke-InApp 'npm run build -w @ems/shared'
   Invoke-InApp 'npm run db:generate'
   Invoke-InApp 'npm run db:deploy'             # applies new migrations; never resets data

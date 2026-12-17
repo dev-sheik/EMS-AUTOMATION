@@ -1,4 +1,4 @@
-// Publishes the last run's Playwright HTML report (with every test's DOM trace) to Surge and writes the link to
+// Publishes the last run's Playwright HTML report (with every test's video) to Surge and writes the link to
 // reports/published.json for the email step.
 //
 // Needs in .env (or the environment): SURGE_LOGIN (the Surge account's email) and SURGE_TOKEN (from `npx surge token`).
@@ -33,7 +33,12 @@ cpSync(reportDir, siteDir, { recursive: true, filter: (src) => !src.toLowerCase(
 
 // Last guard: never publish when a secret of this machine shows up in the results or in any text file of the site
 // (e.g. a step named after a typed password). Refusing is better than a leak.
-const secrets = ['ADMIN_PASSWORD', 'SURGE_TOKEN', 'SMTP_PASS'].map((k) => process.env[k]).filter((v) => v && v.length >= 4);
+// A password that is also a login name (e.g. admin/admin) cannot be told apart from the login, which reports show on
+// purpose ("Signed in as admin"), so it is not searched for.
+const logins = new Set([process.env.ADMIN_LOGIN || 'admin', process.env.ADMIN_LOGIN_DEV].filter(Boolean));
+const secrets = ['ADMIN_PASSWORD', 'ADMIN_PASSWORD_DEV', 'SURGE_TOKEN', 'SMTP_PASS']
+  .map((k) => process.env[k])
+  .filter((v) => v && v.length >= 4 && !logins.has(v));
 const textFiles = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name);

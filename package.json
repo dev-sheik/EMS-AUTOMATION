@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test": "playwright test",
-    "test:dev": "cross-env TEST_ENV=dev playwright test",
+    "test:dev": "cross-env TEST_ENV=dev EMS_BASE_URL=https://emsdev.coesystems.in EMS_API_URL=https://emsdev.coesystems.in/api playwright test --project=full-flow",
     "test:qa": "cross-env TEST_ENV=qa playwright test",
     "test:staging": "cross-env TEST_ENV=staging playwright test",
     "test:smoke": "playwright test --project=smoke",
@@ -18,7 +18,8 @@
     "test:results": "playwright test --project=results",
     "test:reports": "playwright test --project=reports",
     "test:full": "playwright test --project=full-flow",
-    "test:local": "powershell -ExecutionPolicy Bypass -File scripts/run-local.ps1",
+    "test:local": "cross-env TEST_ENV=qa EMS_BASE_URL=http://localhost:5173 EMS_API_URL=http://localhost:4000/api playwright test --project=full-flow",
+    "test:local:fresh": "powershell -ExecutionPolicy Bypass -File scripts/run-local.ps1",
     "report:publish": "node scripts/publish-report.mjs",
     "report:email": "node scripts/send-report-email.mjs",
     "report:share": "node scripts/publish-report.mjs && node scripts/send-report-email.mjs",

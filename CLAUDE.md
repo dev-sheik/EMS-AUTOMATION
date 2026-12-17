@@ -66,7 +66,9 @@ ADMIN_PASSWORD=<the admin password of the target environment>
 | One test by title | add `-g "part of the title"` |
 | A whole menu folder | `npm run test:setup` (also `test:exam-preparation`, `test:results`, `test:reports`) |
 | Full end-to-end flow | `npm run test:full` |
-| Full flow on a freshly started local app | `npm run test:local` (see "Setting up another tester's PC") |
+| Full flow against the local app (already running), URL only | `npm run test:local` (http://localhost:5173, password `ADMIN_PASSWORD`) |
+| Full flow against the shared dev server, URL only | `npm run test:dev` (https://emsdev.coesystems.in, password `ADMIN_PASSWORD_DEV`; creates the batch-2022 data there) |
+| Full flow on a freshly started local app | `npm run test:local:fresh` (see "Setting up another tester's PC") |
 | Quality gates | `npm run typecheck` and `npm run lint` (must be clean; only the 2 known `no-conditional-in-test` warnings in `11-institution-settings.spec.ts` are tolerated) |
 
 Config facts (`playwright.config.ts`): one project per menu folder (`setup`, `exam-preparation`, `results`, `reports`, `full-flow`) plus `smoke`, `ui-chromium/firefox/webkit`; `workers: 1`, `fullyParallel: false`, test timeout 240 s; headed unless `CI` or `HEADLESS=true`; `slowMo` = `SLOW_MO` env var, default **700 ms** (keep it slow).
@@ -112,7 +114,7 @@ Each tester runs the same automation code against their **own** local EMS app an
    ADMIN_PASSWORD=<the password used for db:seed>
    ```
    Leave `EMS_BASE_URL` / `EMS_API_URL` as they are.
-4. **Run:** `npm run test:local` (`scripts/run-local.ps1`). It stops any Node process on the EMS ports (5173/4000; never Docker containers), starts that PC's app fresh (db:up, shared build, migrations, `npm run dev`), runs the full flow headed, then stops the app. Options: `-- -Tests tests/setup -Project setup`, `-KeepApp`, `-SkipPrepare`, `-Headless`.
+4. **Run:** `npm run test:local:fresh` (`scripts/run-local.ps1`). (`npm run test:local` only runs the tests against an app that is already running.) It stops any Node process on the EMS ports (5173/4000; never Docker containers), starts that PC's app fresh (db:up, shared build, migrations, `npm run dev`), runs the full flow headed, then stops the app. Options: `-- -Tests tests/setup -Project setup`, `-KeepApp`, `-SkipPrepare`, `-Headless`.
 
 If it fails:
 - **Login refused:** `ADMIN_PASSWORD` in `.env` does not match that database's seed password. Fix it; do not keep retrying (5 failures lock the account).
