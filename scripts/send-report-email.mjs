@@ -79,11 +79,25 @@ const transporter = nodemailer.createTransport({
   auth: { user: SMTP_USER, pass: SMTP_PASS },
 });
 
-await transporter.sendMail({
-  from: SMTP_USER,
-  to: REPORT_TO,
-  subject,
-  html,
-  attachments: existsSync(path.join(root, 'reports', 'junit.xml')) ? [{ filename: 'junit.xml', path: path.join(root, 'reports', 'junit.xml') }] : [],
-});
-console.log(`Report email sent: ${subject}`);
+try {
+  await transporter.sendMail({
+    from: SMTP_USER,
+    to: REPORT_TO,
+    subject,
+    html,
+    attachments: existsSync(path.join(root, 'reports', 'junit.xml')) ? [{ filename: 'junit.xml', path: path.join(root, 'reports', 'junit.xml') }] : [],
+  });
+} catch (error) {
+  // A refused sign-in is the usual first problem: say what to do instead of printing a stack trace.
+  if (error?.code === 'EAUTH') {
+    console.error(
+      `Email NOT sent: the mail server refused the sign-in for ${SMTP_USER} (${error.responseCode ?? 'EAUTH'}).\n` +
+        'For Gmail, SMTP_PASS must be a 16-letter App Password (myaccount.google.com/apppasswords, needs 2-Step\n' +
+        'Verification), typed without spaces. The normal account password is always refused.',
+    );
+  } else {
+    console.error(`Email NOT sent: ${error?.message ?? error}`);
+  }
+  process.exit(1);
+}
+console.log(`Report email sent to ${REPORT_TO}: ${subject}`);
