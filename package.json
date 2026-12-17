@@ -18,6 +18,7 @@
     "test:results": "playwright test --project=results",
     "test:reports": "playwright test --project=reports",
     "test:full": "playwright test --project=full-flow",
+    "test:local": "powershell -ExecutionPolicy Bypass -File scripts/run-local.ps1",
     "test:headed": "playwright test --headed",
     "test:debug": "playwright test --debug",
     "test:cross": "playwright test --project=ui-chromium --project=ui-firefox --project=ui-webkit",
