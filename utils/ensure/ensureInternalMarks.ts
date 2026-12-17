@@ -2,6 +2,7 @@ import { Page } from '@playwright/test';
 import { InternalMarksProcessingPage } from '../../pages/exam-preparation/InternalMarksProcessingPage';
 import type { EnsureResult } from '../../pages/setup/ProgrammesBranchesPage';
 import { ensureNominalRoll } from './ensureNominalRoll';
+import { once } from './once';
 
 /**
  * Both branches' internal marks of a semester, as the marks plan has them. The grid is the saved nominal roll, so the
@@ -10,6 +11,8 @@ import { ensureNominalRoll } from './ensureNominalRoll';
  * runs the tests before the marks, in real-life order.
  */
 export async function ensureInternalMarks(page: Page, semesterNo: number): Promise<Record<string, EnsureResult>> {
-  await ensureNominalRoll(page, semesterNo);
-  return new InternalMarksProcessingPage(page).ensureSemester(semesterNo);
+  return once(`ensureInternalMarks:${semesterNo}`, async () => {
+    await ensureNominalRoll(page, semesterNo);
+    return new InternalMarksProcessingPage(page).ensureSemester(semesterNo);
+  });
 }

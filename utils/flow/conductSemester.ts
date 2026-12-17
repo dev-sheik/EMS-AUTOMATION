@@ -1,7 +1,4 @@
 import { Page } from '@playwright/test';
-import { ExamTimetablePage } from '../../pages/exam-preparation/ExamTimetablePage';
-import { NominalRollPage } from '../../pages/exam-preparation/NominalRollPage';
-import { QuestionPaperCodeAssignmentPage } from '../../pages/exam-preparation/QuestionPaperCodeAssignmentPage';
 import { SeatingPlansReportsPage } from '../../pages/exam-preparation/SeatingPlansReportsPage';
 import { IndividualMarkEntryPage } from '../../pages/results/IndividualMarkEntryPage';
 import { MarkEntryPage } from '../../pages/results/MarkEntryPage';
@@ -12,9 +9,12 @@ import { MOVEMENT_SEMESTER, cycleOfSemester } from '../../test-data';
 import { ensureDummyNumbers } from '../ensure/ensureDummyNumbers';
 import { ensureExamApplications } from '../ensure/ensureExamApplications';
 import { ensureExamHalls } from '../ensure/ensureExamHalls';
+import { ensureExamTimetable } from '../ensure/ensureExamTimetable';
 import { ensureExaminerAppointments } from '../ensure/ensureExaminerAppointments';
 import { ensureInternalMarks } from '../ensure/ensureInternalMarks';
 import { ensureInternalTestAttendance } from '../ensure/ensureInternalTestAttendance';
+import { ensureNominalRoll } from '../ensure/ensureNominalRoll';
+import { ensureQpCodes } from '../ensure/ensureQpCodes';
 import { ensureQpSetting } from '../ensure/ensureQpSetting';
 import { ensureTransferRejoin } from '../ensure/ensureTransferRejoin';
 
@@ -67,13 +67,13 @@ export function semesterSteps(n: number): SemesterStep[] {
   if (n === MOVEMENT_SEMESTER) {
     steps.push({ name: 'record the transfers and the rejoin of the semester', run: (page) => ensureTransferRejoin(page) });
   }
-  steps.push({ name: 'build and save the nominal roll of both branches', run: (page) => new NominalRollPage(page).ensureSemester(n) });
+  steps.push({ name: 'build and save the nominal roll of both branches', run: (page) => ensureNominalRoll(page, n) });
   steps.push({ name: "check every student's exam application form against the roll", run: (page) => ensureExamApplications(page, n) });
-  steps.push({ name: 'give every subject written this semester its question paper code', run: (page) => new QuestionPaperCodeAssignmentPage(page).ensureSemester(n) });
+  steps.push({ name: 'give every subject written this semester its question paper code', run: (page) => ensureQpCodes(page, n) });
   steps.push({ name: "send, receive and use every written paper's question paper request", run: (page) => ensureQpSetting(page, n) });
   steps.push({ name: 'appoint the examiner of every subject', run: (page) => ensureExaminerAppointments(page, n) });
   steps.push({ name: 'internal assessment: timetable, attendance and marks of the internal tests', run: (page) => ensureInternalTestAttendance(page, n).then(() => ensureInternalMarks(page, n)) });
-  steps.push({ name: "publish the exam timetable: start dates, and every paper's date and session", run: (page) => new ExamTimetablePage(page).ensureSemester(n) });
+  steps.push({ name: "publish the exam timetable: start dates, and every paper's date and session", run: (page) => ensureExamTimetable(page, n) });
   steps.push({
     name: 'build the seating plan of every written session',
     run: (page) => ensureExamHalls(page).then(() => new SeatingPlansReportsPage(page).ensureSemester(n)),

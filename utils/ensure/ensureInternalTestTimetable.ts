@@ -4,6 +4,7 @@ import type { EnsureResult } from '../../pages/setup/ProgrammesBranchesPage';
 import { currentBatchSemester } from '../flow/batchSemester';
 import { ensureInternalTestSettings } from './ensureInternalTestSettings';
 import { ensureNominalRollPrerequisites } from './ensureNominalRoll';
+import { once } from './once';
 
 /** Internal tests are held while the semester runs, so a semester batch 2022 has not reached yet is refused. */
 export async function expectBatchInSemester(page: Page, semesterNo: number): Promise<void> {
@@ -17,8 +18,10 @@ export async function expectBatchInSemester(page: Page, semesterNo: number): Pro
  * are ensured first.
  */
 export async function ensureInternalTestTimetable(page: Page, semesterNo: number): Promise<Record<string, EnsureResult>> {
-  await ensureNominalRollPrerequisites(page, semesterNo);
-  await ensureInternalTestSettings(page);
-  await expectBatchInSemester(page, semesterNo);
-  return new InternalTestTimetablePage(page).ensureSemester(semesterNo);
+  return once(`ensureInternalTestTimetable:${semesterNo}`, async () => {
+    await ensureNominalRollPrerequisites(page, semesterNo);
+    await ensureInternalTestSettings(page);
+    await expectBatchInSemester(page, semesterNo);
+    return new InternalTestTimetablePage(page).ensureSemester(semesterNo);
+  });
 }

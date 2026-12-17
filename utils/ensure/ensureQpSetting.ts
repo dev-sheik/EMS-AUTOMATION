@@ -3,6 +3,7 @@ import { QuestionPaperSettingReceiptsPage } from '../../pages/exam-preparation/Q
 import type { EnsureResult } from '../../pages/setup/ProgrammesBranchesPage';
 import { StaffPage } from '../../pages/setup/StaffPage';
 import { ensureQpCodes } from './ensureQpCodes';
+import { once } from './once';
 
 /**
  * What the requests need: the papers (the subjects on the semester's nominal roll, each with its Q.P. code) and the
@@ -16,6 +17,8 @@ export async function ensureQpSettingPrerequisites(page: Page, semesterNo: numbe
 
 /** Every written paper of a semester's exam asked of its setter, received and used. */
 export async function ensureQpSetting(page: Page, semesterNo: number): Promise<Record<string, EnsureResult>> {
-  await ensureQpSettingPrerequisites(page, semesterNo);
-  return new QuestionPaperSettingReceiptsPage(page).ensureSemester(semesterNo);
+  return once(`ensureQpSetting:${semesterNo}`, async () => {
+    await ensureQpSettingPrerequisites(page, semesterNo);
+    return new QuestionPaperSettingReceiptsPage(page).ensureSemester(semesterNo);
+  });
 }

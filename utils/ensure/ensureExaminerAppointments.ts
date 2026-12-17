@@ -3,6 +3,7 @@ import { ExaminerAppointmentsPage } from '../../pages/exam-preparation/ExaminerA
 import type { EnsureResult } from '../../pages/setup/ProgrammesBranchesPage';
 import { StaffPage } from '../../pages/setup/StaffPage';
 import { ensureNominalRoll } from './ensureNominalRoll';
+import { once } from './once';
 
 /**
  * What the appointments need: the subjects registered on the semester's nominal roll (the screen lists those; the
@@ -16,6 +17,8 @@ export async function ensureExaminerAppointmentsPrerequisites(page: Page, semest
 
 /** Every subject of a semester's exam with its examiner appointed. */
 export async function ensureExaminerAppointments(page: Page, semesterNo: number): Promise<Record<string, EnsureResult>> {
-  await ensureExaminerAppointmentsPrerequisites(page, semesterNo);
-  return new ExaminerAppointmentsPage(page).ensureSemester(semesterNo);
+  return once(`ensureExaminerAppointments:${semesterNo}`, async () => {
+    await ensureExaminerAppointmentsPrerequisites(page, semesterNo);
+    return new ExaminerAppointmentsPage(page).ensureSemester(semesterNo);
+  });
 }
