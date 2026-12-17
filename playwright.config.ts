@@ -26,6 +26,8 @@ export default defineConfig({
     // Read by scripts/send-report-email.mjs for the pass/fail summary.
     ['json', { outputFile: 'reports/results.json' }],
     ...(isCI ? ([['github']] as const) : []),
+    // Last: once the run is over, publishes the report to Surge and emails it (REPORT_SHARE=false turns it off).
+    ['./reporters/share-report.ts'],
   ],
 
   use: {
@@ -34,7 +36,9 @@ export default defineConfig({
     navigationTimeout: env.timeouts.navigation,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    // Tests with their own window (smoke, login) get Playwright's video; the shared window is recorded in
+    // fixtures/auth.fixture.ts. RECORD_VIDEO=false keeps videos of failures only.
+    video: process.env.RECORD_VIDEO === 'false' ? 'retain-on-failure' : 'on',
     ignoreHTTPSErrors: true,
     // One visible browser, slowed down like a person. HEADLESS=true and SLOW_MO=0 give a fast silent run.
     headless: isCI || process.env.HEADLESS === 'true',

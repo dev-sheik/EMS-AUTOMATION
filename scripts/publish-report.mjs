@@ -9,7 +9,7 @@
 import 'dotenv/config';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,6 +25,34 @@ if (!existsSync(path.join(reportDir, 'index.html'))) {
   process.exit(1);
 }
 
+// What goes public is a copy of the report WITHOUT trace files (.zip): a trace records every network call of the run,
+// including the sign-in, and the published site is open to anyone with the link. Videos and screenshots stay.
+const siteDir = path.join(root, 'reports', 'surge-site');
+rmSync(siteDir, { recursive: true, force: true });
+cpSync(reportDir, siteDir, { recursive: true, filter: (src) => !src.toLowerCase().endsWith('.zip') });
+
+// Last guard: never publish when a secret of this machine shows up in the results or in any text file of the site
+// (e.g. a step named after a typed password). Refusing is better than a leak.
+const secrets = ['ADMIN_PASSWORD', 'SURGE_TOKEN', 'SMTP_PASS'].map((k) => process.env[k]).filter((v) => v && v.length >= 4);
+const textFiles = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) return textFiles(p);
+    return /\.(html|js|json|txt|md|css|xml)$/i.test(e.name) ? [p] : [];
+  });
+const resultsFile = path.join(root, 'reports', 'results.json');
+const checked = [...textFiles(siteDir), ...(existsSync(resultsFile) ? [resultsFile] : [])];
+const leaks = checked.filter((f) => {
+  const text = readFileSync(f, 'utf8');
+  return secrets.some((s) => text.includes(s));
+});
+if (leaks.length) {
+  console.error('NOT published: a secret from .env appears in these report files:');
+  for (const f of leaks) console.error(`  ${path.relative(root, f)}`);
+  rmSync(siteDir, { recursive: true, force: true });
+  process.exit(1);
+}
+
 const pad = (n) => String(n).padStart(2, '0');
 const now = new Date();
 const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
@@ -34,11 +62,14 @@ const domain = process.env.BUILD_NUMBER
   ? `jenkins-${process.env.BUILD_NUMBER}-${prefix}.surge.sh`
   : `local-${stamp}-${randomBytes(3).toString('hex')}-${prefix}.surge.sh`;
 
-console.log(`Publishing ${reportDir} to https://${domain}`);
-const surge = spawnSync('npx', ['surge', '--project', reportDir, '--domain', domain], {
-  cwd: root,
+console.log(`Publishing ${siteDir} to https://${domain}`);
+// Surge's own CLI is run with node directly, never through a shell: a shell splits the project path at its spaces
+// ("ems automation"), and Surge then publishes the wrong folder.
+const surgeCli = path.join(root, 'node_modules', 'surge', 'bin', 'surge');
+const surge = spawnSync(process.execPath, [surgeCli, siteDir, domain], {
+  cwd: siteDir,
   stdio: ['ignore', 'inherit', 'inherit'],
-  shell: process.platform === 'win32',
+  shell: false,
 });
 if (surge.status !== 0) {
   console.error(`Surge publish failed (exit ${surge.status}).`);

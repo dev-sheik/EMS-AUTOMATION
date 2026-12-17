@@ -110,6 +110,8 @@ try {
   $env:EMS_BASE_URL = $baseUrl
   $env:EMS_API_URL = $apiUrl
   $env:ADMIN_PASSWORD = $settings['ADMIN_PASSWORD']
+  # The report is published and emailed by Playwright's share-report reporter when the run ends.
+  if ($NoShare) { $env:REPORT_SHARE = 'false' }
   $pwArgs = @('playwright', 'test', $Tests, "--project=$Project")
   if (-not $Headless) { $pwArgs += '--headed' }
   Write-Host "> npx $($pwArgs -join ' ')"
@@ -123,19 +125,5 @@ try {
     & taskkill.exe /PID $app.Id /T /F 2>$null | Out-Null
     Stop-PortOwners $ports
   }
-}
-
-# --- 4. Share the report: publish to Surge, then email the summary and link ----------------------------------------
-# Each step runs only when its settings are in .env, and a sharing problem never changes the test result.
-if (-not $NoShare) {
-  if ($settings['SURGE_LOGIN'] -and $settings['SURGE_TOKEN']) {
-    & node scripts/publish-report.mjs
-    if ($LASTEXITCODE -ne 0) { Write-Warning 'Publishing the report to Surge failed (see above).' }
-  } else { Write-Host 'Report not published: SURGE_LOGIN / SURGE_TOKEN are not set in .env.' }
-
-  if ($settings['SMTP_USER'] -and $settings['SMTP_PASS'] -and $settings['REPORT_TO']) {
-    & node scripts/send-report-email.mjs
-    if ($LASTEXITCODE -ne 0) { Write-Warning 'Sending the report email failed (see above).' }
-  } else { Write-Host 'Report not emailed: SMTP_USER / SMTP_PASS / REPORT_TO are not set in .env.' }
 }
 exit $exitCode
