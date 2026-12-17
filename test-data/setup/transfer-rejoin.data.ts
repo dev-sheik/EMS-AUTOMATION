@@ -21,11 +21,20 @@ export interface MovementData {
   remarks: string;
 }
 
+/**
+ * The semester the moves happen in. They are real-time events of the batch's life, not setup: recording a move sets the
+ * student's "semester admitted" to this semester, and the app then leaves the student off every nominal roll before it.
+ * So they are recorded only once the batch has reached semester 7 (its cycle is current): the full flow does it at the
+ * start of semester 7, after semesters 1 to 6 have been conducted with the student on their rolls.
+ */
+export const MOVEMENT_SEMESTER = 7;
+
+/** Dated at the start of semester 7 (July 2025), the term after the semester-6 exams of APR/MAY 2025. */
 export const MOVEMENTS: readonly MovementData[] = [
-  { reference: 'E2E-TR-001', type: 'Transfer', from: 'CSE', to: 'ECE', movedOn: '2026-08-10', toYear: BATCH_YEAR, semester: 7, remarks: 'Moved to ECE for the elective stream' },
-  { reference: 'E2E-TR-002', type: 'Transfer', from: 'ECE', to: 'CSE', movedOn: '2026-08-24', toYear: BATCH_YEAR, semester: 7, remarks: 'Returned to CSE' },
+  { reference: 'E2E-TR-001', type: 'Transfer', from: 'CSE', to: 'ECE', movedOn: `${BATCH_YEAR + 3}-07-07`, toYear: BATCH_YEAR, semester: MOVEMENT_SEMESTER, remarks: 'Moved to ECE for the elective stream' },
+  { reference: 'E2E-TR-002', type: 'Transfer', from: 'ECE', to: 'CSE', movedOn: `${BATCH_YEAR + 3}-07-21`, toYear: BATCH_YEAR, semester: MOVEMENT_SEMESTER, remarks: 'Returned to CSE' },
   // A rejoin is only for a student on a break, so the student is put on a break first (from semester 6).
-  { reference: 'E2E-RJ-001', type: 'Rejoin', from: 'CSE', to: 'CSE', movedOn: '2026-09-07', toYear: BATCH_YEAR, semester: 7, remarks: 'Rejoined after a break' },
+  { reference: 'E2E-RJ-001', type: 'Rejoin', from: 'CSE', to: 'CSE', movedOn: `${BATCH_YEAR + 3}-08-04`, toYear: BATCH_YEAR, semester: MOVEMENT_SEMESTER, remarks: 'Rejoined after a break' },
 ];
 
 export const BREAK_FROM_SEMESTER = 6;

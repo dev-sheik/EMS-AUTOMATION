@@ -1,5 +1,228 @@
-import { test } from '../../fixtures/auth.fixture';
+import { test, expect } from '../../fixtures/auth.fixture';
+import { BATCH_YEAR } from '../../config';
+import { UserPrivilegesPage } from '../../pages/setup/UserPrivilegesPage';
+import { ADMIN_LOGIN_ID, APP_USERS, SEEDED_ROLES, USER_EDIT, USER_REFUSALS as refuse } from '../../test-data/setup/user-privileges.data';
+import { onceConfirm } from '../../utils/confirm';
 
-test.describe('User Privileges (SU-16)', () => {
-  test.fixme('to be automated', async () => {});
+/**
+ * User Privileges (SU-16). Users cannot be deleted, so nothing here creates an account beyond the two of the data set
+ * (neither can sign in), every refused save is made inactive first in case it were ever accepted, and the
+ * administrator's own account is only looked at in the list, never opened or saved.
+ */
+const [coe, examCell] = APP_USERS as readonly [(typeof APP_USERS)[number], (typeof APP_USERS)[number]];
+
+test.describe(`User Privileges (SU-16), batch ${BATCH_YEAR}`, () => {
+  test.describe.configure({ mode: 'serial' });
+
+  for (const u of APP_USERS) {
+    test(`${u.loginId} (${u.roles.join(', ')}, ${u.status.toLowerCase()}) has the right account, roles and access (added, or verified when already there)`, async ({ sharedPage }, testInfo) => {
+      const users = new UserPrivilegesPage(sharedPage);
+      const result = await users.ensureUser(u);
+      testInfo.annotations.push({ type: 'ensure', description: `${u.loginId}: ${result}` });
+      await users.expectForm(u);
+    });
+  }
+
+  test('the list shows every account with its status, name and roles, the administrator among them', async ({ sharedPage }) => {
+    const users = new UserPrivilegesPage(sharedPage);
+    await users.open();
+    for (const u of APP_USERS) await users.expectListRow(u);
+    await expect(users.userButton(ADMIN_LOGIN_ID)).toContainText('Active');
+    await expect(users.userButton(ADMIN_LOGIN_ID)).toContainText('Super Administrator');
+  });
+
+  test('the search box finds accounts by login ID or by name', async ({ sharedPage }) => {
+    const users = new UserPrivilegesPage(sharedPage);
+    await users.open();
+    await users.search.fill(examCell.loginId.slice(0, 6));
+    await expect(users.userButton(examCell.loginId)).toHaveCount(1);
+    await expect(users.userButton(coe.loginId)).toHaveCount(0);
+    await users.search.fill(coe.name.toUpperCase());
+    await expect(users.userButton(coe.loginId)).toHaveCount(1);
+    await expect(users.userButton(examCell.loginId)).toHaveCount(0);
+    await users.search.fill('no-such-user-e2e');
+    await expect(users.userList.getByText('No users match.')).toBeVisible();
+    await users.search.fill('');
+    for (const u of APP_USERS) await expect(users.userButton(u.loginId)).toHaveCount(1);
+  });
+
+  test('the access table follows the roles: the Exam Office Staff role reads master data, and the override adds Result Publication', async ({ sharedPage }) => {
+    const users = new UserPrivilegesPage(sharedPage);
+    await users.open();
+    await users.select(examCell.loginId);
+    for (const role of SEEDED_ROLES) await expect(users.roleBox(role), role).toBeVisible();
+
+    await expect(users.moduleRow('Subjects').getByRole('cell').nth(1)).toHaveText('None / Read / Full');
+    await expect(users.moduleRow('Subjects').getByRole('cell').nth(2)).toHaveText('Exam Office Staff');
+    await expect(users.levelGroup('Subjects').getByRole('button', { name: 'Read', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+    await expect(users.moduleRow('Result Publication').getByRole('cell').nth(1)).toHaveText('Allow / Deny');
+    await expect(users.moduleRow('Result Publication').getByRole('cell').nth(2)).toHaveText('no role grants this');
+    await users.expectOverride(examCell.overrides[0]!);
+
+    // Menus other than Setup start closed; opening Results shows the role reads the results modules.
+    await users.expandMenu('Results');
+    await expect(users.levelGroup('Mark Entry').getByRole('button', { name: 'Read', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(users.status).toHaveCount(0);
+  });
+
+  test('picking another level makes an override, "reset" removes it, and "Set all" changes a whole menu; Cancel undoes it all', async ({ sharedPage }) => {
+    const users = new UserPrivilegesPage(sharedPage);
+    await users.open();
+    await users.select(coe.loginId);
+
+    await users.levelGroup('Holidays').getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(users.moduleRow('Holidays')).toContainText('Override');
+    await expect(users.overrideLine('Holidays')).toContainText('The role gives full.');
+    await expect(users.status).toHaveText('EDITING');
+    await users.moduleRow('Holidays').getByRole('button', { name: 'reset', exact: true }).click();
+    await expect(users.moduleRow('Holidays')).not.toContainText('Override');
+    await expect(users.levelGroup('Holidays').getByRole('button', { name: 'Full', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+    await users.setAllButton('Setup', 'Deny').click();
+    await expect(users.menuToggle('Setup')).toContainText('0 of 16 visible');
+    await expect(users.saveButton).toBeEnabled();
+
+    await users.cancelButton.click();
+    await users.expectForm(coe);
+  });
+
+  test('a new account with a short login ID, no name, a short password and an expiry before its start is refused field by field, and nothing is saved', async ({ sharedPage }) => {
+    const users = new UserPrivilegesPage(sharedPage);
+    await users.open();
+    const before = await users.userList.getByRole('button').count();
+    await users.startNew();
+    await users.loginId.fill(refuse.shortLogin.value);
+    await users.password.fill(refuse.shortPassword.value);
+    await users.commencesOn.fill(refuse.dates.commencesOn);
+    await users.expiresOn.fill(refuse.dates.expiresOn);
+    await users.active.uncheck();
+    await users.saveButton.click();
+    await users.expectRefusal(refuse.shortLogin.message);
+    await users.expectRefusal(refuse.name.message);
+    await users.expectRefusal(refuse.shortPassword.message);
+    await users.expectRefusal(refuse.dates.message);
+    await expect(users.loginId).toHaveAttribute('aria-invalid', 'true');
+    await expect(users.status).toHaveText('EDITING');
+
+    // A login ID with a space and a "!" is refused for its characters.
+    await users.loginId.fill(refuse.badLogin.value);
+    await users.name.fill('Refused Account');
+    await users.password.fill(users.throwawayPassword());
+    await users.expiresOn.fill('');
+    await users.saveButton.click();
+    await users.expectRefusal(refuse.badLogin.message);
+
+    await users.open();
+    await expect(users.userList.getByRole('button')).toHaveCount(before);
+    await expect(users.userButton(refuse.badLogin.value)).toHaveCount(0);
+  });
+
+  test('a login ID that is already in use is refused', async ({ sharedPage }) => {
+    const users = new UserPrivilegesPage(sharedPage);
+    await users.open();
+    const before = await users.userList.getByRole('button').count();
+    await users.startNew();
+    await users.loginId.fill(coe.loginId);
+    await users.name.fill('Duplicate Account');
+    await users.password.fill(users.throwawayPassword());
+    await users.active.uncheck();
+    await users.saveButton.click();
+    await users.expectRefusal(refuse.duplicate.message);
+    await expect(users.alert.first()).toContainText('The user could not be saved.');
+    await users.open();
+    await expect(users.userList.getByRole('button')).toHaveCount(before);
+    await users.select(coe.loginId);
+    await users.expectForm(coe);
+  });
+
+  test('login restrictions: a wrong address is flagged, a MAC address is listed as not enforced, and MAC-only restriction is refused', async ({ sharedPage }) => {
+    const users = new UserPrivilegesPage(sharedPage);
+    await users.open();
+    await users.select(coe.loginId);
+    await expect(users.page.getByText('No addresses listed.')).toBeVisible();
+
+    await users.addressInput.fill(refuse.badAddress.value);
+    await users.addAddressButton.click();
+    await users.expectRefusal(refuse.badAddress.message);
+
+    await users.addressInput.fill(refuse.macOnly.value);
+    await users.addAddressButton.click();
+    const mac = users.page.getByRole('listitem').filter({ hasText: refuse.macOnly.shown });
+    await expect(mac).toContainText('(not enforced)');
+    await expect(users.page.getByRole('alert').filter({ hasText: refuse.badAddress.message })).toHaveCount(0);
+
+    await users.onlyAddresses.check();
+    await users.saveButton.click();
+    await users.expectRefusal(refuse.macOnly.message);
+
+    // The address can be taken off again before anything is saved.
+    await users.page.getByRole('button', { name: `Remove ${refuse.macOnly.shown}`, exact: true }).click();
+    await expect(mac).toHaveCount(0);
+    await users.cancelButton.click();
+    await users.open();
+    await users.select(coe.loginId);
+    await users.expectForm(coe);
+  });
+
+  test('Save and Cancel stay disabled until something changes', async ({ sharedPage }) => {
+    const users = new UserPrivilegesPage(sharedPage);
+    await users.open();
+    await users.select(coe.loginId);
+    await expect(users.saveButton).toBeDisabled();
+    await expect(users.cancelButton).toBeDisabled();
+    await users.name.fill('Changed name');
+    await expect(users.status).toHaveText('EDITING');
+    await expect(users.saveButton).toBeEnabled();
+    await users.cancelButton.click();
+    await expect(users.name).toHaveValue(coe.name);
+    await expect(users.saveButton).toBeDisabled();
+  });
+
+  test('choosing another account with unsaved edits asks first: Cancel stays, OK moves on and drops the edit', async ({ sharedPage }) => {
+    const users = new UserPrivilegesPage(sharedPage);
+    await users.open();
+    await users.select(coe.loginId);
+    await users.name.fill('Unsaved name');
+
+    onceConfirm(users.page, (dialog) => {
+      expect(dialog.message()).toBe('Discard your unsaved changes?');
+      void dialog.dismiss();
+    });
+    await users.userButton(examCell.loginId).click();
+    await expect(users.loginId).toHaveValue(coe.loginId);
+    await expect(users.name).toHaveValue('Unsaved name');
+
+    onceConfirm(users.page, (dialog) => void dialog.accept());
+    await users.userButton(examCell.loginId).click();
+    await expect(users.loginId).toHaveValue(examCell.loginId);
+    await users.select(coe.loginId);
+    await users.expectForm(coe);
+  });
+
+  test('an account can be edited (name, a second role, an override) and is put back as it was', async ({ sharedPage }) => {
+    const users = new UserPrivilegesPage(sharedPage);
+    const edited = {
+      ...coe,
+      name: USER_EDIT.name,
+      roles: [...coe.roles, USER_EDIT.addRole],
+      overrides: [USER_EDIT.override],
+      setupVisible: USER_EDIT.setupVisible,
+    };
+    try {
+      await users.open();
+      await users.select(coe.loginId);
+      await users.name.fill(edited.name);
+      await users.roleBox(USER_EDIT.addRole).check();
+      await users.setOverride(USER_EDIT.override);
+      await users.save();
+      await users.open();
+      await users.expectListRow(edited);
+      await users.select(coe.loginId);
+      await users.expectForm(edited);
+    } finally {
+      await users.restoreUser(coe);
+    }
+    await users.expectListRow(coe);
+  });
 });

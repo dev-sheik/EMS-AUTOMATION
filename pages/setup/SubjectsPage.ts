@@ -1,5 +1,5 @@
 import { Download, Locator, Page, expect } from '@playwright/test';
-import { BATCH2022, BranchCode, SubjectData, SUBJECTS, subjectsOf } from '../../test-data';
+import { BATCH2022, BranchCode, SubjectData, subjectsOf } from '../../test-data';
 import { writeSubjectImport } from '../../utils/excel';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
@@ -100,7 +100,13 @@ export class SubjectsPage extends BasePage {
     await this.yearSelect.selectOption(String(BATCH2022.year));
     const value = await this.branchSelect.locator('option', { hasText: BRANCH_NAME[branch] }).first().getAttribute('value');
     expect(value, `branch ${BRANCH_NAME[branch]} must be in the branch list`).not.toBeNull();
-    await this.branchSelect.selectOption(value as string);
+    if ((await this.branchSelect.inputValue()) !== value) {
+      // Choosing another branch fetches its list; wait for it so a count taken next is not of an empty, loading list.
+      const listed = this.page.waitForResponse((r) => r.request().method() === 'GET' && /\/api\/subjects\?/.test(r.url()));
+      await this.branchSelect.selectOption(value as string);
+      await listed;
+    }
+    await expect(this.page.getByText('Loading…')).toHaveCount(0);
     await this.semesterFilter.selectOption('');
   }
 
@@ -153,7 +159,8 @@ export class SubjectsPage extends BasePage {
     await expect(this.lecture).toHaveValue(String(data.lecture));
     await expect(this.tutorial).toHaveValue(String(data.tutorial));
     await expect(this.practical).toHaveValue(String(data.practical));
-    await expect(this.credits).toHaveValue(String(data.credits));
+    // Laboratories carry 1.5 credits; compare as numbers so "1.5" and "1.50" both match.
+    await expect.poll(async () => Number(await this.credits.inputValue())).toBe(data.credits);
     // AmountInput may show the fee with or without decimals, so compare as numbers.
     await expect.poll(async () => Number(await this.examFee.inputValue())).toBe(data.examFee);
     await expect.poll(async () => Number(await this.arrearFee.inputValue())).toBe(data.arrearFee);
@@ -259,16 +266,41 @@ export class SubjectsPage extends BasePage {
     return 'created';
   }
 
+  /**
+   * Every subject of one branch's 8-semester curriculum. The ones that are missing are loaded together through the
+   * screen's own Excel import (about 50 per branch: one by one through the form would take most of an hour at human
+   * speed; the form itself is covered by the add / edit / delete tests). Then every subject, old or new, is opened
+   * on the form and its values checked.
+   */
   async ensureBranchSubjects(branch: BranchCode): Promise<Record<string, EnsureResult>> {
+    const subjects = subjectsOf(branch);
+    await this.open();
+    await this.show(branch);
+
+    // If a subject were wrongly counted as missing, the import's own check would refuse it as a duplicate, so no
+    // subject can be loaded twice.
+    const missing: SubjectData[] = [];
+    for (const subject of subjects) if ((await this.subjectButton(subject.code).count()) === 0) missing.push(subject);
+    if (missing.length > 0) {
+      const file = await writeSubjectImport(`subjects-${BATCH2022.year}-${branch}.xlsx`, BATCH2022.year, missing);
+      await this.importWorkbook(file, missing.length);
+      await this.open();
+      await this.show(branch);
+    }
+
     const result: Record<string, EnsureResult> = {};
-    for (const subject of subjectsOf(branch)) result[subject.code] = await this.ensureSubject(subject);
+    for (const subject of subjects) {
+      await this.subjectButton(subject.code).click();
+      await this.expectValues(subject);
+      result[subject.code] = missing.includes(subject) ? 'created' : 'verified';
+    }
     return result;
   }
 
   /** Programmes first (needs the branches), then year 2022, then every subject of the data set. */
   async ensureAll(): Promise<Record<string, EnsureResult>> {
     const result: Record<string, EnsureResult> = { 'year 2022': await this.ensureYear() };
-    for (const subject of SUBJECTS) result[subject.code] = await this.ensureSubject(subject);
+    for (const branch of ['CSE', 'ECE'] as const) Object.assign(result, await this.ensureBranchSubjects(branch));
     return result;
   }
 }

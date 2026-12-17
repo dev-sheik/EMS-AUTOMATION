@@ -1,11 +1,180 @@
-import { Page } from '@playwright/test';
+import { Locator, Page, expect } from '@playwright/test';
+import { BATCH2022, type BranchCode } from '../../test-data/setup/programmes-branches.data';
+import { type ExpectedGradeSheet, shown } from '../../test-data/results/grade-sheet.data';
 import { BasePage } from '../BasePage';
 
-/** Consolidated Grade Sheet (UG) (RS-03) */
+const BRANCH_NAME: Record<BranchCode, string> = {
+  CSE: BATCH2022.branches[0].name,
+  ECE: BATCH2022.branches[1].name,
+};
+
+/** yyyy-mm-dd as the sheet prints it: dd-mm-yyyy. */
+const dmy = (iso: string) => iso.split('-').reverse().join('-');
+
+/**
+ * Consolidated Grade Sheet (UG) (RS-03): pick a batch and branch, a student on the left, and the sheet as it would
+ * print is previewed on the right. Read-only for this suite: printing records a numbered issue in a register that
+ * cannot be undone, and opens the browser print dialog, so the Print button is only ever checked, never clicked.
+ */
 export class ConsolidatedGradeSheetPage extends BasePage {
   readonly path = '/results/consolidated-grade-sheet';
 
+  readonly batchSelect: Locator;
+  readonly branchSelect: Locator;
+  readonly searchBox: Locator;
+
+  /** The student list (left) and the grade sheet panel (right). */
+  readonly studentsPanel: Locator;
+  readonly studentsTable: Locator;
+  readonly sheetPanel: Locator;
+  /** The previewed sheet itself, laid out for A4. */
+  readonly sheet: Locator;
+  readonly detailsTable: Locator;
+  readonly coursesTable: Locator;
+  readonly summaryTable: Locator;
+
+  readonly printButton: Locator;
+  readonly duplicateBox: Locator;
+  readonly folioInput: Locator;
+  readonly serialInput: Locator;
+  /** The "N registered course(s) are not cleared yet ..." warning, and the save-error box. */
+  readonly alert: Locator;
+
   constructor(page: Page) {
     super(page);
+    this.batchSelect = page.locator('#gs-batch');
+    this.branchSelect = page.locator('#gs-branch');
+    this.searchBox = page.locator('#gs-search');
+
+    this.studentsPanel = page.getByRole('complementary', { name: 'Students', exact: true });
+    this.studentsTable = this.studentsPanel.getByRole('table');
+    this.sheetPanel = page.getByRole('region', { name: 'Grade sheet', exact: true });
+    this.sheet = this.sheetPanel.locator('article');
+    this.detailsTable = this.sheet.getByRole('table').filter({ has: page.getByRole('cell', { name: 'Name of the student', exact: true }) });
+    this.coursesTable = this.sheet.getByRole('table').filter({ has: page.getByRole('columnheader', { name: 'Course code', exact: true }) });
+    this.summaryTable = this.sheet.getByRole('table').filter({ has: page.getByRole('cell', { name: 'Total credits earned', exact: true }) });
+
+    this.printButton = this.sheetPanel.getByRole('button', { name: /^Print( duplicate)?$/ });
+    this.duplicateBox = this.sheetPanel.getByRole('checkbox', { name: 'Print as duplicate', exact: true });
+    this.folioInput = page.locator('#gs-folio');
+    this.serialInput = page.locator('#gs-serial');
+    this.alert = this.sheetPanel.getByRole('alert');
+  }
+
+  /* ---------- navigation ---------- */
+
+  /** A fresh visit: the batches, branches and the first batch's student list arrive in one call. */
+  async open(): Promise<void> {
+    const screen = this.page.waitForResponse((r) => r.request().method() === 'GET' && r.url().includes('/api/grade-sheets/screen'));
+    await this.goto();
+    await screen;
+    await expect(this.page.getByText('Loading…')).toHaveCount(0);
+  }
+
+  /** Shows batch 2022 and one branch (each choice reloads the list), then waits for the first student's sheet. */
+  async show(branch: BranchCode): Promise<void> {
+    if ((await this.batchSelect.inputValue()) !== String(BATCH2022.year)) {
+      const loaded = this.screenResponse();
+      await this.batchSelect.selectOption(String(BATCH2022.year));
+      await loaded;
+    }
+    const value = await this.branchSelect.locator('option', { hasText: BRANCH_NAME[branch] }).first().getAttribute('value');
+    expect(value, `${BRANCH_NAME[branch]} must be offered for batch ${BATCH2022.year}`).not.toBeNull();
+    if ((await this.branchSelect.inputValue()) !== value) {
+      const loaded = this.screenResponse();
+      await this.branchSelect.selectOption(value as string);
+      await loaded;
+    }
+    await expect(this.page.getByText('Loading…')).toHaveCount(0);
+  }
+
+  async openBranch(branch: BranchCode): Promise<void> {
+    await this.open();
+    await this.show(branch);
+  }
+
+  private screenResponse() {
+    return this.page.waitForResponse((r) => r.request().method() === 'GET' && r.url().includes('/api/grade-sheets/screen'));
+  }
+
+  /* ---------- the student list ---------- */
+
+  get studentRows(): Locator {
+    return this.studentsTable.getByRole('row').filter({ has: this.page.getByRole('cell') });
+  }
+
+  rowOf(registerNo: string): Locator {
+    return this.studentRows.filter({ has: this.page.getByRole('cell', { name: registerNo, exact: true }) });
+  }
+
+  /** The list in register-number order: register no., name, cleared, not cleared (blank for none), CGPA. */
+  async expectStudentList(sheets: readonly ExpectedGradeSheet[]): Promise<void> {
+    await expect(this.studentRows).toHaveCount(sheets.length);
+    for (const [i, s] of sheets.entries()) {
+      const cells = this.studentRows.nth(i).getByRole('cell');
+      await expect(cells.nth(0)).toHaveText(s.registerNo);
+      await expect(cells.nth(1)).toHaveText(s.student.name);
+      await expect(cells.nth(2), `${s.student.name}: courses cleared`).toHaveText(String(s.courses.length));
+      await expect(cells.nth(3), `${s.student.name}: courses not cleared`).toHaveText(s.notCleared === 0 ? '' : String(s.notCleared));
+      await expect(cells.nth(4), `${s.student.name}: CGPA`).toHaveText(shown(s.cgpa));
+    }
+  }
+
+  /** Picks a student on the left and waits for the sheet to load. */
+  async choose(registerNo: string): Promise<void> {
+    const row = this.rowOf(registerNo);
+    if ((await row.getAttribute('aria-selected')) !== 'true') {
+      const loaded = this.page.waitForResponse((r) => r.request().method() === 'GET' && r.url().includes('/api/grade-sheets/student/'));
+      await row.click();
+      await loaded;
+    }
+    await expect(row).toHaveAttribute('aria-selected', 'true');
+    await expect(this.detailsTable.getByRole('cell', { name: registerNo, exact: true })).toBeVisible();
+  }
+
+  /* ---------- the sheet ---------- */
+
+  private detail(label: string): Locator {
+    return this.detailsTable.getByRole('row').filter({ has: this.page.getByRole('cell', { name: label, exact: true }) }).getByRole('cell').nth(1);
+  }
+
+  private summary(label: string): Locator {
+    return this.summaryTable.getByRole('row').filter({ has: this.page.getByRole('cell', { name: label, exact: true }) }).getByRole('cell').nth(1);
+  }
+
+  get courseRows(): Locator {
+    return this.coursesTable.getByRole('row').filter({ has: this.page.getByRole('cell') });
+  }
+
+  /**
+   * The whole sheet: the student's particulars, every cleared course (the semester number only on a semester's first
+   * line), the total credits, CGPA and final classification.
+   */
+  async expectSheet(s: ExpectedGradeSheet, medium: string): Promise<void> {
+    await expect(this.sheet.getByRole('heading', { level: 2 })).toHaveText(/^Consolidated grade sheet( \(duplicate\))?$/);
+    await expect(this.detail('Name of the student')).toHaveText(s.student.name);
+    await expect(this.detail('Register number')).toHaveText(s.registerNo);
+    await expect(this.detail('Date of birth')).toHaveText(dmy(s.student.dateOfBirth));
+    await expect(this.detail('Programme and branch')).toHaveText(BRANCH_NAME[s.student.branch]);
+    await expect(this.detail('Last appearance')).toHaveText(s.lastAppearance);
+    await expect(this.detail('Medium of instruction')).toHaveText(medium);
+
+    await expect(this.courseRows).toHaveCount(s.courses.length);
+    for (const [i, c] of s.courses.entries()) {
+      const firstOfSemester = i === 0 || s.courses[i - 1]!.semesterNo !== c.semesterNo;
+      await expect(this.courseRows.nth(i).getByRole('cell'), `${s.student.name}: ${c.code}`).toHaveText([
+        firstOfSemester ? String(c.semesterNo) : '',
+        c.code,
+        c.title,
+        shown(c.credits),
+        c.grade,
+        shown(c.gradePoint),
+        c.passedOn,
+      ]);
+    }
+
+    await expect(this.summary('Total credits earned'), `${s.student.name}: credits`).toHaveText(shown(s.totalCredits));
+    await expect(this.summary('Cumulative grade point average (CGPA)'), `${s.student.name}: CGPA`).toHaveText(shown(s.cgpa));
+    await expect(this.summary('Final classification'), `${s.student.name}: classification`).toHaveText(s.classification);
   }
 }

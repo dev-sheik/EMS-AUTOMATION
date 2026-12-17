@@ -1,10 +1,9 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
-import { CURRENT_CYCLE, EXAM_CYCLES, EXAM_SETTINGS } from '../../test-data';
+import { EXAM_CYCLES, EXAM_SETTINGS, FIRST_CYCLE } from '../../test-data';
 import { CYCLES_GROUP } from '../../pages/setup/ExamSettingsPage';
 import { onceConfirm } from '../../utils/confirm';
 
-const [, supplementary] = EXAM_CYCLES as readonly [(typeof EXAM_CYCLES)[number], (typeof EXAM_CYCLES)[number]];
 const groupOf = (name: string) => EXAM_SETTINGS.find((g) => g.group === name)!;
 const REGISTRATION = 'Registration';
 const PRECISION = 'Marks and grading precision';
@@ -37,35 +36,38 @@ test.describe(`Exam Settings (SU-13), batch ${BATCH_YEAR}`, () => {
     });
   }
 
-  test('exactly one cycle is current, and it is the end-semester cycle of the batch', async ({ examSettingsPage: exam }) => {
+  test('exactly one cycle is current, and it is one of the batch\'s semester cycles', async ({ examSettingsPage: exam }) => {
+    // Which one moves on as the batch goes through its semesters; a fresh system starts at semester 1.
     await exam.openFresh(CYCLES_GROUP);
-    await expect(exam.currentCycleRows).toHaveCount(1);
-    await exam.expectCycleRow(CURRENT_CYCLE);
+    const current = await exam.currentCycleName();
+    expect(EXAM_CYCLES.map((c) => c.name), `the current cycle "${current}" should be one of batch ${BATCH_YEAR}'s`).toContain(current);
     await expect(exam.saveButton).toHaveCount(0);
   });
 
   test('another cycle can be made current, and the original is made current again afterwards', async ({ examSettingsPage: exam }) => {
     await exam.openFresh(CYCLES_GROUP);
+    const original = { name: await exam.currentCycleName() };
+    // Any other semester's cycle will do; the last one is never the current cycle until the batch's final semester.
+    const other = EXAM_CYCLES.find((c) => c.name !== original.name)!;
     try {
-      await exam.makeCurrent(supplementary);
+      await exam.makeCurrent(other);
       await expect(exam.currentCycleRows).toHaveCount(1);
-      await expect(exam.cycleRow(supplementary).getByRole('cell').nth(4)).toHaveText('Current');
-      await expect(exam.cycleRow(CURRENT_CYCLE).getByRole('cell').nth(4)).toHaveText('Make current');
+      await expect(exam.cycleRow(other).getByRole('cell').nth(4)).toHaveText('Current');
+      await expect(exam.cycleRow(original).getByRole('cell').nth(4)).toHaveText('Make current');
 
       await exam.openFresh(CYCLES_GROUP);
-      await expect(exam.cycleRow(supplementary).getByRole('cell').nth(4)).toHaveText('Current');
+      await expect(exam.cycleRow(other).getByRole('cell').nth(4)).toHaveText('Current');
     } finally {
-      await exam.openFresh(CYCLES_GROUP);
-      if (await exam.cycleRow(CURRENT_CYCLE).getByRole('button', { name: 'Make current' }).count()) await exam.makeCurrent(CURRENT_CYCLE);
+      await exam.ensureCurrent(original);
     }
     await exam.openFresh(CYCLES_GROUP);
-    await exam.expectCycleRow(CURRENT_CYCLE);
-    await exam.expectCycleRow(supplementary);
+    expect(await exam.currentCycleName()).toBe(original.name);
+    await exam.expectCycleRow(other, false);
   });
 
   test('a cycle for a year, semester and term that already exist is refused', async ({ examSettingsPage: exam }) => {
     await exam.openFresh(CYCLES_GROUP);
-    await exam.fillCycle({ year: CURRENT_CYCLE.year, semester: CURRENT_CYCLE.semester, term: CURRENT_CYCLE.term, name: 'DUPLICATE CYCLE' }, false);
+    await exam.fillCycle({ year: FIRST_CYCLE.year, semester: FIRST_CYCLE.semester, term: FIRST_CYCLE.term, name: 'DUPLICATE CYCLE' }, false);
     await exam.addCycleButton.click();
     await exam.expectRefusal('That year, semester and term already exists.');
     await exam.openFresh(CYCLES_GROUP);

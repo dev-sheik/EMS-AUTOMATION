@@ -1,4 +1,4 @@
-import { HOLIDAY_YEAR } from './holidays.data';
+import { BATCH_YEAR } from '../../config';
 import type { SettingsGroupData } from './institution.data';
 
 /** Exam Settings groups for the 2022 data set. Values equal to the app's default are included so they are verified too. */
@@ -66,18 +66,50 @@ export interface ExamCycleData {
   semester: 'Odd' | 'Even';
   term: 'End semester' | 'Supplementary';
   name: string;
-  /** True for the one cycle that must be the current one when the data set is ready. */
+  /** True for the cycle made current when it is added (semester 1 on a fresh system); later the flow moves it on. */
   current: boolean;
+  /** The semester batch 2022 sits in this cycle. */
+  semesterNo?: number;
 }
 
 /**
- * Exam cycles cannot be deleted from the screen, so the data set adds exactly two: the end-semester exam the 2022 batch
- * is sitting (current) and its supplementary cycle (kept ready, switched to and back only by a test).
+ * The end-semester exam cycle of one semester of batch 2022.
+ *
+ * The app works a student's semester out from the cycle as (cycle year - batch) x 2, plus 1 for an Odd cycle and 2 for
+ * an Even one. The cycle year is therefore the academic year the exam belongs to: semester 1 is the 2022 Odd cycle
+ * (exams in NOV/DEC 2022), semester 2 the 2022 Even cycle (APR/MAY 2023), ... semester 8 the 2025 Even cycle
+ * (APR/MAY 2026). A cycle in 2026 would put the batch in semester 9, past the 8 UG semesters, and its roll stays empty.
  */
-export const EXAM_CYCLES: readonly ExamCycleData[] = [
-  { year: HOLIDAY_YEAR, semester: 'Odd', term: 'End semester', name: 'END SEMESTER NOV/DEC 2026', current: true },
-  { year: HOLIDAY_YEAR, semester: 'Odd', term: 'Supplementary', name: 'SUPPLEMENTARY DEC 2026', current: false },
-];
+export function cycleOfSemester(semesterNo: number): ExamCycleData {
+  const year = BATCH_YEAR + Math.floor((semesterNo - 1) / 2);
+  const odd = semesterNo % 2 === 1;
+  const held = odd ? `NOV/DEC ${year}` : `APR/MAY ${year + 1}`;
+  return { year, semester: odd ? 'Odd' : 'Even', term: 'End semester', name: `END SEMESTER ${held}`, current: semesterNo === 1, semesterNo };
+}
 
-/** What the cycle table shows in its Semester and Term columns. */
-export const CURRENT_CYCLE = EXAM_CYCLES.find((c) => c.current)!;
+/**
+ * The batch is taken through all 8 semesters, so there is one end-semester cycle per semester. Exam cycles cannot be
+ * edited or deleted from the screen.
+ *
+ * Which cycle is current moves forward as the batch does (the full flow makes each semester's cycle current before
+ * working in it), so the data set does not pin it: a fresh system starts at semester 1, which is made current when it is
+ * added. Supplementary cycles are added by the flow when its planned failures need one.
+ */
+export const EXAM_CYCLES: readonly ExamCycleData[] = Array.from({ length: 8 }, (_, i) => cycleOfSemester(i + 1));
+
+/**
+ * The supplementary examination held after semester 8 (JUN/JUL 2026), for final-year students who still have arrears
+ * (the marks plan sends one there). It belongs to the same academic year and half as semester 8 (2025, Even), so the
+ * batch is still in semester 8 in it; it has no regular papers, only arrears. The full flow adds it after semester 8.
+ */
+export const SUPPLEMENTARY_CYCLE: ExamCycleData = {
+  year: BATCH_YEAR + 3,
+  semester: 'Even',
+  term: 'Supplementary',
+  name: `SUPPLEMENTARY JUN/JUL ${BATCH_YEAR + 4}`,
+  current: false,
+  semesterNo: 8,
+};
+
+/** The first semester's cycle: the one a fresh system starts in. */
+export const FIRST_CYCLE = EXAM_CYCLES[0]!;

@@ -16,5 +16,5 @@
     "playwright/no-force-option": "warn",
     "playwright/expect-expect": "off"
   },
-  "ignorePatterns": ["node_modules", "reports", "test-results"]
+  "ignorePatterns": ["node_modules", "/reports", "test-results"]
 }

@@ -13,6 +13,10 @@ import { HolidaysPage } from '../pages/setup/HolidaysPage';
 import { ExamSettingsPage } from '../pages/setup/ExamSettingsPage';
 import { StudentsPage } from '../pages/setup/StudentsPage';
 import { SubjectsPage } from '../pages/setup/SubjectsPage';
+import { NominalRollPage } from '../pages/exam-preparation/NominalRollPage';
+import { ExamApplicationFormsPage } from '../pages/exam-preparation/ExamApplicationFormsPage';
+import { QuestionPaperCodeAssignmentPage } from '../pages/exam-preparation/QuestionPaperCodeAssignmentPage';
+import { ExamTimetablePage } from '../pages/exam-preparation/ExamTimetablePage';
 
 type Pages = {
   loginPage: LoginPage;
@@ -29,6 +33,10 @@ type Pages = {
   examHallsPage: ExamHallsPage;
   holidaysPage: HolidaysPage;
   examSettingsPage: ExamSettingsPage;
+  nominalRollPage: NominalRollPage;
+  examApplicationsPage: ExamApplicationFormsPage;
+  qpCodesPage: QuestionPaperCodeAssignmentPage;
+  examTimetablePage: ExamTimetablePage;
 };
 
 /** Injects page objects into tests so specs never call `new XPage()` themselves. */
@@ -47,6 +55,10 @@ export const test = base.extend<Pages>({
   examHallsPage: async ({ page }, use) => use(new ExamHallsPage(page)),
   holidaysPage: async ({ page }, use) => use(new HolidaysPage(page)),
   examSettingsPage: async ({ page }, use) => use(new ExamSettingsPage(page)),
+  nominalRollPage: async ({ page }, use) => use(new NominalRollPage(page)),
+  examApplicationsPage: async ({ page }, use) => use(new ExamApplicationFormsPage(page)),
+  qpCodesPage: async ({ page }, use) => use(new QuestionPaperCodeAssignmentPage(page)),
+  examTimetablePage: async ({ page }, use) => use(new ExamTimetablePage(page)),
 });
 
 export { expect };

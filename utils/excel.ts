@@ -5,6 +5,13 @@ import { BRANCH_CODE, StudentData, SubjectData } from '../test-data';
 
 const GENERATED = path.resolve(__dirname, '../test-data/generated');
 
+/** The importer's PaperType words for the form's category labels (it refuses "Project / viva voce"). */
+const PAPER_TYPE: Record<SubjectData['category'], string> = {
+  Theory: 'THEORY',
+  Practical: 'PRACTICAL',
+  'Project / viva voce': 'PROJECT',
+};
+
 /** Writes a subject-import workbook (the columns the EMS importer understands) and returns its path. */
 export async function writeSubjectImport(fileName: string, year: number, subjects: readonly SubjectData[]): Promise<string> {
   const workbook = new ExcelJS.Workbook();
@@ -15,7 +22,7 @@ export async function writeSubjectImport(fileName: string, year: number, subject
   ]);
   for (const s of subjects) {
     sheet.addRow([
-      year, BRANCH_CODE[s.branch], s.semester, s.serial, s.code, s.name, s.type === 'Optional' ? 1 : 0, s.category,
+      year, BRANCH_CODE[s.branch], s.semester, s.serial, s.code, s.name, s.type === 'Optional' ? 1 : 0, PAPER_TYPE[s.category],
       s.internalMax, s.internalMin, s.externalMax, s.externalMin, s.totalMax, s.totalMin,
       `${s.lecture}-${s.tutorial}-${s.practical}-${s.credits}`, s.examFee, s.arrearFee,
     ]);

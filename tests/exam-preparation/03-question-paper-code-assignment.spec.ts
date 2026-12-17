@@ -1,5 +1,118 @@
-import { test } from '../../fixtures/auth.fixture';
+import { test, expect } from '../../fixtures/auth.fixture';
+import { BATCH_YEAR } from '../../config';
+import { BRANCH_CODE, cycleOfSemester, expectedQpLines, unregisteredSubjects } from '../../test-data';
+import { ensureNominalRoll } from '../../utils/ensure/ensureNominalRoll';
+import { currentBatchSemester } from '../../utils/flow/batchSemester';
+import { onceConfirm } from '../../utils/confirm';
 
-test.describe('Question Paper Code Assignment (EP-04)', () => {
-  test.fixme('to be automated', async () => {});
+/**
+ * Question Paper Code Assignment for semester 1 of batch 2022 (END SEMESTER NOV/DEC 2022): every subject the batch
+ * registered for gets its Q.P. code before question papers are set.
+ */
+const SEMESTER = 1;
+const cycle = cycleOfSemester(SEMESTER);
+const lines = expectedQpLines(SEMESTER);
+const cseLines = lines.filter((l) => l.course === BRANCH_CODE.CSE);
+const [first, second] = lines as [(typeof lines)[number], (typeof lines)[number]];
+
+test.describe(`Question Paper Code Assignment (EP-04), batch ${BATCH_YEAR}, semester ${SEMESTER} (${cycle.name})`, () => {
+  test.describe.configure({ mode: 'serial' });
+
+  test.beforeAll(async ({ sharedPage }) => {
+    const at = await currentBatchSemester(sharedPage);
+    // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+    test.skip(at === null || at < SEMESTER, `batch ${BATCH_YEAR} is not in semester ${SEMESTER} yet (current: ${at ?? 'none'})`);
+    // The lines are the subjects registered on the semester's nominal roll.
+    await ensureNominalRoll(sharedPage, SEMESTER);
+  });
+
+  test(`every subject registered for semester ${SEMESTER} has its Q.P. code (typed and saved, or verified when already there)`, async ({ qpCodesPage: qp }, testInfo) => {
+    const result = await qp.ensureSemester(SEMESTER);
+    testInfo.annotations.push({ type: 'ensure', description: JSON.stringify(result) });
+  });
+
+  test('each line shows the course, batch, subject, semester, the students writing it out of those who could, and its code', async ({ qpCodesPage: qp }) => {
+    await qp.openSemester(SEMESTER);
+    await qp.expectLines(lines);
+    await qp.expectSummary(lines.length, lines.length, 0);
+    // The pill shows only after an edit or a save; a fresh visit has none.
+    await expect(qp.status).toHaveCount(0);
+  });
+
+  test('the Course filter shows one department\'s subjects only', async ({ qpCodesPage: qp }) => {
+    await qp.openSemester(SEMESTER);
+    await qp.courseSelect.selectOption({ label: 'Computer Science and Engineering' });
+    await qp.expectLines(cseLines);
+  });
+
+  test('Unregistered lists the batch\'s later odd-semester subjects, which nobody writes in this exam', async ({ qpCodesPage: qp }) => {
+    const later = unregisteredSubjects(SEMESTER);
+    await qp.openSemester(SEMESTER);
+    await qp.studentsSelect.selectOption('UNREGISTERED');
+    await expect(qp.lineRows).toHaveCount(later.length);
+    for (const s of later) {
+      const line = { subject: s, course: BRANCH_CODE[s.branch], batchYear: null };
+      await expect(qp.codeBox(line)).toHaveValue('');
+      await expect(qp.table.getByRole('row').filter({ has: qp.codeBox(line) }).getByRole('cell').nth(5)).toHaveText('0 / 0');
+    }
+  });
+
+  test('nobody has an arrear in the first semester, and no subject is left without a code', async ({ qpCodesPage: qp }) => {
+    await qp.openSemester(SEMESTER);
+    await qp.subjectsSelect.selectOption('ARREAR');
+    await expect(qp.page.getByText('No subjects match these filters.')).toBeVisible();
+    await qp.subjectsSelect.selectOption('BOTH');
+    await qp.onlyBlankBox.check();
+    await expect(qp.page.getByText('Every subject shown has a question paper code.')).toBeVisible();
+  });
+
+  test('one Q.P. code typed for two subject codes is refused, and Cancel puts the codes back', async ({ qpCodesPage: qp }) => {
+    await qp.openSemester(SEMESTER);
+    await qp.codeBox(second).fill(first.qpCode);
+    await expect(qp.status).toHaveText('EDITING');
+    await expect(qp.rowOf(first)).toContainText(`Also typed for ${second.subject.code}`);
+
+    await qp.saveButton.click();
+    await expect(qp.alert).toContainText(`Question paper code ${first.qpCode.toUpperCase()} is typed against subject codes`);
+    await expect(qp.alert).toContainText('A question paper code belongs to one subject code.');
+
+    await qp.cancelButton.click();
+    await expect(qp.codeBox(second)).toHaveValue(second.qpCode);
+    await qp.openSemester(SEMESTER);
+    await qp.expectLines(lines);
+  });
+
+  test('Clear codes asks first; even when accepted nothing is lost until Save, and Cancel brings the codes back', async ({ qpCodesPage: qp }) => {
+    await qp.openSemester(SEMESTER);
+    onceConfirm(qp.page, (d) => {
+      expect(d.message()).toBe(`Clear the question paper codes of the ${lines.length} lines shown? They are also forgotten for later exams.`);
+      void d.dismiss();
+    });
+    await qp.clearButton.click();
+    await expect(qp.codeBox(first)).toHaveValue(first.qpCode);
+
+    onceConfirm(qp.page, (d) => d.accept());
+    await qp.clearButton.click();
+    for (const l of lines) await expect(qp.codeBox(l)).toHaveValue('');
+    await qp.expectSummary(lines.length, lines.length, lines.length);
+
+    await qp.cancelButton.click();
+    await qp.expectLines(lines);
+    await qp.openSemester(SEMESTER);
+    await qp.expectLines(lines);
+  });
+
+  test('choosing another exam with unsaved codes asks first, and Cancel keeps you here', async ({ qpCodesPage: qp }) => {
+    await qp.openSemester(SEMESTER);
+    await qp.codeBox(first).fill(`${first.qpCode}X`);
+    onceConfirm(qp.page, (d) => {
+      expect(d.message()).toBe('Discard your unsaved changes?');
+      void d.dismiss();
+    });
+    await qp.cycleSelect.selectOption(await qp.cycleValue(cycleOfSemester(SEMESTER + 1)));
+    await expect(qp.codeBox(first)).toHaveValue(`${first.qpCode}X`);
+    await qp.cancelButton.click();
+    await qp.openSemester(SEMESTER);
+    await qp.expectLines(lines);
+  });
 });

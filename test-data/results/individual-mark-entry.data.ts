@@ -1,0 +1,56 @@
+import { STUDENTS, StudentData } from '../setup/students.data';
+import { AttemptCycle } from './marks-plan.data';
+import { MarkLine, SheetResult, branchNameOf, markLinesOf } from './mark-entry.data';
+
+/**
+ * Individual Mark Entry (RS-02): one student's registered subjects in an exam cycle, with CIA and ESE marks typed per
+ * subject, the paper's attendance (Status), and the total, grade, grade point and result the server works out. It is
+ * where a single mark is corrected after the sheet upload (a re-totalled script, a late CIA mark); batch 2022's marks
+ * come in through Mark Entry, so here they are checked student by student and only ever typed when one is missing.
+ *
+ * A mark typed here replaces the uploaded valuation: the row's VAL Mark (on Mark Entry) is cleared. A test that changes
+ * a mark therefore puts the plan's mark back here AND has Mark Entry upload the row again, which restores VAL.
+ */
+
+/** The Result column's words. */
+export const RESULT_LABEL: Record<SheetResult, string> = { PASS: 'Pass', RA: 'Re-appear', AB: 'Absent' };
+
+/** The headings of the student's table, in order. */
+export const INDIVIDUAL_HEADINGS = ['Sem', 'Code', 'Name', 'Status', 'Cr.', 'CIA Max', 'CIA Min', 'ESE Max', 'ESE Min', 'TOT Max', 'TOT Min', 'CIA Mark', 'ESE Mark', 'Mod.', 'TOT Mark', 'Grade', 'GP', 'Result'] as const;
+
+/** A student's papers in a cycle, in the screen's order (semester, serial, code): arrears of earlier semesters first. */
+export function papersOfStudent(student: StudentData, attempt: AttemptCycle): MarkLine[] {
+  return markLinesOf(student.branch, attempt)
+    .filter((l) => l.student.admissionNo === student.admissionNo)
+    .sort((a, b) => a.subject.semester - b.subject.semester || a.subject.serial - b.subject.serial || a.subject.code.localeCompare(b.subject.code));
+}
+
+/** The students who write anything in a cycle (everyone in a semester's own cycle; only those with arrears in a supplementary one). */
+export const studentsOfCycle = (attempt: AttemptCycle): StudentData[] => STUDENTS.filter((s) => papersOfStudent(s, attempt).length > 0);
+
+/** The student card above the table. */
+export const studentCard = (student: StudentData, semesterNo: number) => ({
+  Programme: branchNameOf(student.branch),
+  Batch: '2022',
+  Semester: String(semesterNo),
+  'Roll no.': student.rollNo,
+});
+
+/** A number as the table prints it: "–" for none. */
+export const shown = (n: number | null): string => (n === null ? '–' : String(n));
+
+/** Something typed in a mark cell that is not a mark, and the app's refusal beside it (the cell turns invalid). */
+export const NOT_A_MARK = 'X1';
+
+/** The app's wording on the Individual Mark Entry screen. */
+export const INDIVIDUAL_TEXT = {
+  prompt: 'Enter a register number or roll number and choose GET.',
+  help: 'CIA: a number, AB or AS. ESE: a number, AB or WH.',
+  notOnRoll: (q: string) => `No student with register or roll number "${q}" is on the nominal roll of this exam cycle.`,
+  eseAboveMax: (code: string, mark: number, max: number) => `${code}: the end semester mark ${mark} is above the maximum of ${max}.`,
+  ciaAboveMax: (code: string, mark: number, max: number) => `${code}: the internal mark ${mark} is above the maximum of ${max}.`,
+  discard: 'Discard your unsaved changes?',
+  published: 'The results of this exam cycle are published, so marks cannot be changed. Unpublish them under Setup → Result Publication first.',
+  /** A number nobody has, for the "not on the roll" refusal. */
+  unknownNumber: 'NOSUCH999',
+} as const;

@@ -30,6 +30,11 @@ export const BATCH2022 = {
       'Theory fee': 150,
       'Additional fee to arrears per paper': 50,
       'Improvement fee': 300,
+      // Charged on the exam application form: the grade sheet every semester, and in the final semester the
+      // consolidated grade sheet and the university certificates (provisional certificate and degree).
+      'Semester marksheet fee': 50,
+      'Consolidated marksheet fee': 300,
+      'University certificates fee': 500,
     },
   } satisfies LevelData,
   category: { code: 'ENG', name: 'Engineering', shortName: 'B.E' } satisfies NodeData,

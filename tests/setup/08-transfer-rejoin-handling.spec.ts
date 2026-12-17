@@ -1,6 +1,7 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
-import { BATCH2022, MOVEMENTS, MOVING_STUDENT as student, expectedRegisterNo, BREAK_FROM_SEMESTER } from '../../test-data';
+import { BATCH2022, MOVEMENTS, MOVEMENT_SEMESTER, MOVING_STUDENT as student, expectedRegisterNo, BREAK_FROM_SEMESTER } from '../../test-data';
+import { currentBatchSemester } from '../../utils/flow/batchSemester';
 import { StudentsPage } from '../../pages/setup/StudentsPage';
 import { ensureStudents } from '../../utils/ensure/ensureStudents';
 import { onceConfirm } from '../../utils/confirm';
@@ -12,6 +13,15 @@ test.describe(`Transfer and Rejoin Handling (SU-09), batch ${BATCH_YEAR}`, () =>
   test.describe.configure({ mode: 'serial' });
 
   test.beforeAll(async ({ sharedPage }) => {
+    // The moves are events of semester 7 in the batch's life (see MOVEMENT_SEMESTER): recorded earlier, they would take
+    // the student off the nominal rolls of semesters 1 to 6. Until the batch gets there this module waits; the full
+    // flow records the moves at the start of semester 7.
+    const semester = await currentBatchSemester(sharedPage);
+    // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test: see the comment above
+    test.skip(
+      semester === null || semester < MOVEMENT_SEMESTER,
+      `batch ${BATCH_YEAR} is at semester ${semester ?? 'none'}; transfers and the rejoin happen in semester ${MOVEMENT_SEMESTER}`,
+    );
     // The moving student is one of the batch-2022 students, who need their branches and institution code first.
     await ensureStudents(sharedPage);
   });

@@ -2,14 +2,15 @@ import path from 'path';
 import { test, expect } from '../../fixtures/auth.fixture';
 import type { BranchCode } from '../../test-data';
 import type { SubjectsPage } from '../../pages/setup/SubjectsPage';
-import { BATCH2022, subjectsOf } from '../../test-data';
+import { BATCH2022, subjectByCode, subjectsOf } from '../../test-data';
 import { readAllCellText, writeSubjectImport } from '../../utils/excel';
 import { ensureProgrammes } from '../../utils/ensure/ensureProgrammes';
 
 const { year } = BATCH2022;
 const cse = subjectsOf('CSE');
 const ece = subjectsOf('ECE');
-const [cloud] = cse;
+/** A semester-7 theory subject, used as the template for the form checks (codes CS7998/CS7999 next to it). */
+const cloud = subjectByCode('CS7001');
 
 // What this run has already created or verified, so later tests do not repeat it (and still work when run alone).
 const ensured = new Set<BranchCode>();

@@ -11,3 +11,7 @@ export * from './setup/transfer-rejoin.data';
 export * from './setup/exam-halls.data';
 export * from './setup/holidays.data';
 export * from './setup/exam-settings.data';
+export * from './exam-preparation/nominal-roll.data';
+export * from './exam-preparation/exam-applications.data';
+export * from './exam-preparation/qp-codes.data';
+export * from './exam-preparation/exam-timetable.data';

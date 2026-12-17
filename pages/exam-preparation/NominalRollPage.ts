@@ -1,11 +1,235 @@
-import { Page } from '@playwright/test';
+import { Download, Locator, Page, expect } from '@playwright/test';
+import { BATCH2022, BranchCode, ExamCycleData, RollLine, cycleOfSemester, expectedRoll, rollSummary, rupees } from '../../test-data';
 import { BasePage } from '../BasePage';
+import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
+import { onceConfirm } from '../../utils/confirm';
 
-/** Nominal Roll (EP-01) */
+const BRANCH_NAME: Record<BranchCode, string> = {
+  CSE: BATCH2022.branches[0].name,
+  ECE: BATCH2022.branches[1].name,
+};
+
+/** Nominal Roll (EP-01): for an exam cycle, batch and branch, which subjects each student registers for. */
 export class NominalRollPage extends BasePage {
   readonly path = '/exam-preparation/nominal-roll';
 
+  readonly yearSelect: Locator;
+  readonly batchSelect: Locator;
+  readonly branchSelect: Locator;
+  readonly status: Locator;
+  readonly alert: Locator;
+
+  readonly autoButton: Locator;
+  readonly editButton: Locator;
+  readonly saveButton: Locator;
+  readonly loadButton: Locator;
+  readonly exportGridButton: Locator;
+  readonly exportListButton: Locator;
+  readonly optionsButton: Locator;
+
+  /** The roll table and the line above it ("N students · M registrations · fees payable Rs. X"). */
+  readonly table: Locator;
+  readonly summary: Locator;
+  /** What the screen says when there is no roll to show. */
+  readonly notSavedYet: Locator;
+
+  readonly editTools: Locator;
+  readonly optionsDialog: Locator;
+
   constructor(page: Page) {
     super(page);
+    this.yearSelect = page.locator('#nr-year');
+    this.batchSelect = page.locator('#nr-batch');
+    this.branchSelect = page.locator('#nr-branch');
+    this.status = page.getByRole('status');
+    this.alert = page.getByRole('alert');
+
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    this.autoButton = button('Auto');
+    this.editButton = button('Edit');
+    this.saveButton = button('Save');
+    this.loadButton = button('Load');
+    this.exportGridButton = button('Export #1');
+    this.exportListButton = button('Export #2');
+    this.optionsButton = button('Options');
+
+    // The Edit tools add tables of their own above the roll; the roll is the one with the "Improvement / additional" column.
+    this.table = page.getByRole('table').filter({ has: page.getByRole('columnheader', { name: 'Improvement / additional', exact: true }) });
+    this.summary = page.getByText(/^\d+ students · \d+ registrations/);
+    this.notSavedYet = page.getByText('No nominal roll has been saved for this cycle, batch and branch yet. Click Auto to build it.');
+
+    this.editTools = page.getByRole('tablist', { name: 'Edit tools' });
+    this.optionsDialog = page.locator('dialog[open]');
+  }
+
+  /* ---------- navigation and filters ---------- */
+
+  /** A fresh visit. The screen's first view (filters plus the roll of the current cycle) arrives in one call. */
+  async open(): Promise<void> {
+    const screen = this.page.waitForResponse((r) => r.request().method() === 'GET' && r.url().includes('/api/nominal-roll/screen'));
+    await this.goto();
+    await screen;
+    await expect(this.page.getByText('Loading…')).toHaveCount(0);
+  }
+
+  private semesterBox(semester: ExamCycleData['semester']): Locator {
+    return this.page.getByRole('checkbox', { name: `${semester} Semester`, exact: true });
+  }
+
+  private termBox(term: ExamCycleData['term']): Locator {
+    return this.page.getByRole('checkbox', { name: term === 'End semester' ? 'End Semester' : 'Supplementary', exact: true });
+  }
+
+  /**
+   * Picks the exam held (year, odd/even semester, term), the batch and the branch. The screen offers the years of the
+   * batches set up under Programmes & Branches plus the current cycle's year, so a later semester's cycle must be the
+   * current one (the full flow makes it so) before its roll can be opened.
+   */
+  async show(cycle: ExamCycleData, branch: BranchCode): Promise<void> {
+    if ((await this.yearSelect.inputValue()) !== String(cycle.year)) await this.yearSelect.selectOption(String(cycle.year));
+    const semester = this.semesterBox(cycle.semester);
+    if (!(await semester.isChecked())) await semester.check();
+    const term = this.termBox(cycle.term);
+    if (!(await term.isChecked())) await term.check();
+    if ((await this.batchSelect.inputValue()) !== String(BATCH2022.year)) await this.batchSelect.selectOption(String(BATCH2022.year));
+
+    const option = this.branchSelect.locator('option', { hasText: BRANCH_NAME[branch] }).first();
+    const value = await option.getAttribute('value');
+    expect(value, `${BRANCH_NAME[branch]} must be offered as a major`).not.toBeNull();
+    if ((await this.branchSelect.inputValue()) !== value) await this.branchSelect.selectOption(value as string);
+
+    await this.expectSettled();
+  }
+
+  /** Opens the screen on a semester's roll of one branch. */
+  async openRoll(semesterNo: number, branch: BranchCode): Promise<void> {
+    await this.open();
+    await this.show(cycleOfSemester(semesterNo), branch);
+  }
+
+  /** Waits until the screen shows either a roll or the "nothing saved yet" text (not a list that is still loading). */
+  async expectSettled(): Promise<void> {
+    await expect(this.page.getByText('Loading…')).toHaveCount(0);
+    await expect(this.summary.or(this.notSavedYet).first()).toBeVisible();
+  }
+
+  /* ---------- the roll ---------- */
+
+  /** The table rows of students (the header row excluded), in the order the screen lists them. */
+  get studentRows(): Locator {
+    // Arrear papers sit on lines of their own under the student (tick boxes named "<name>: arrear <code>"): not students.
+    return this.table.getByRole('row').filter({ has: this.page.getByRole('cell') }).filter({ hasNot: this.page.getByRole('checkbox', { name: /: arrear / }) });
+  }
+
+  /** A student's tick box of an arrear paper, on the arrear line under the student. */
+  arrearTick(studentName: string, code: string): Locator {
+    return this.table.getByRole('checkbox', { name: `${studentName}: arrear ${code}`, exact: true });
+  }
+
+  rowOf(line: Pick<RollLine, 'registerNo'>): Locator {
+    return this.studentRows.filter({ has: this.page.getByRole('cell', { name: line.registerNo, exact: true }) });
+  }
+
+  /** A student's tick box of one subject (paper columns, improvement chips and arrear lines share this label). */
+  tick(studentName: string, code: string): Locator {
+    return this.page.getByRole('checkbox', { name: `${studentName}: ${code}`, exact: true });
+  }
+
+  async expectSummary(branch: BranchCode, semesterNo: number): Promise<void> {
+    const s = rollSummary(branch, semesterNo);
+    await expect(this.summary).toContainText(`${s.students} students · ${s.registrations} registrations`);
+    await expect(this.summary).toContainText(`fees payable Rs. ${rupees(s.fees)}`);
+  }
+
+  /** The roll on screen is exactly the expected one: every student in order, their semester, papers ticked and fee. */
+  async expectRoll(branch: BranchCode, semesterNo: number): Promise<void> {
+    const roll = expectedRoll(branch, semesterNo);
+    await expect(this.studentRows).toHaveCount(roll.length);
+    const papers = roll[0]?.papers.length ?? 0;
+    await expect(this.table.getByRole('columnheader', { name: /^Paper \d+$/ })).toHaveCount(papers);
+
+    for (const [i, line] of roll.entries()) {
+      const cells = this.studentRows.nth(i).getByRole('cell');
+      await expect(cells.nth(0)).toHaveText(String(i + 1));
+      await expect(cells.nth(1)).toHaveText(line.registerNo);
+      await expect(cells.nth(2)).toHaveText(line.student.name);
+      await expect(cells.nth(3)).toHaveText(String(line.semester));
+      for (const [p, code] of line.papers.entries()) {
+        await expect(cells.nth(4 + p)).toContainText(code);
+        await expect(this.tick(line.student.name, code)).toBeChecked();
+      }
+      for (const arrear of line.arrears) await expect(this.arrearTick(line.student.name, arrear.code)).toBeChecked();
+      // After the papers: improvement / additional, subjects, fees.
+      await expect(cells.nth(4 + papers + 1)).toHaveText(String(line.subjects));
+      await expect(cells.nth(4 + papers + 2)).toHaveText(rupees(line.fee));
+    }
+    await this.expectSummary(branch, semesterNo);
+  }
+
+  /* ---------- actions ---------- */
+
+  /** Builds the roll with Auto. Nothing is stored until Save. */
+  async auto(): Promise<void> {
+    await this.autoButton.click();
+    await expect(this.status).toHaveText('EDITING');
+  }
+
+  async save(): Promise<void> {
+    await this.saveButton.click();
+    await expect(this.status, `Save failed: ${await this.alert.allTextContents()}`).toHaveText('SAVED');
+  }
+
+  async exportFile(button: Locator): Promise<Download> {
+    const download = this.page.waitForEvent('download');
+    await button.click();
+    return download;
+  }
+
+  async openOptions(): Promise<void> {
+    await this.optionsButton.click();
+    await expect(this.optionsDialog.getByText('» Nominal roll options')).toBeVisible();
+  }
+
+  async closeOptions(): Promise<void> {
+    await this.optionsDialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(this.optionsDialog).toHaveCount(0);
+  }
+
+  /** Drops an unsaved roll with Load, confirming the "Discard your unsaved changes?" prompt. */
+  async discardWithLoad(): Promise<void> {
+    onceConfirm(this.page, (d) => d.accept());
+    await this.loadButton.click();
+    await this.expectSettled();
+  }
+
+  /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
+
+  /**
+   * The saved roll of a branch for a semester's end-semester exam: if one is saved, it is checked against the data;
+   * otherwise it is built with Auto, checked before saving, saved, and checked again after a fresh visit.
+   */
+  async ensureRoll(semesterNo: number, branch: BranchCode): Promise<EnsureResult> {
+    await this.openRoll(semesterNo, branch);
+    if (await this.summary.isVisible()) {
+      await this.expectRoll(branch, semesterNo);
+      return 'verified';
+    }
+
+    await this.auto();
+    // A roll that has never been saved says so until it is.
+    await expect(this.summary).toContainText('not saved yet');
+    await this.expectRoll(branch, semesterNo);
+    await this.save();
+
+    await this.openRoll(semesterNo, branch);
+    await this.expectRoll(branch, semesterNo);
+    return 'created';
+  }
+
+  /** Both branches' rolls for a semester. */
+  async ensureSemester(semesterNo: number): Promise<Record<string, EnsureResult>> {
+    const result: Record<string, EnsureResult> = {};
+    for (const branch of ['CSE', 'ECE'] as const) result[`semester ${semesterNo} ${branch}`] = await this.ensureRoll(semesterNo, branch);
+    return result;
   }
 }

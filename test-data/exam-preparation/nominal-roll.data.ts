@@ -1,0 +1,88 @@
+import { BATCH2022, BranchCode } from '../setup/programmes-branches.data';
+import { StudentData, expectedRegisterNo, studentsOf } from '../setup/students.data';
+import { SubjectData, subjectByCode, subjectsOfSemester } from '../setup/subjects.data';
+import { arrearsWrittenIn } from '../results/marks-plan.data';
+
+/**
+ * Nominal Roll (EP-01): for an exam cycle, batch and branch, which subjects each student registers for.
+ *
+ * In a real college the roll is built at the start of every semester's exam: "Auto" puts each student on the regular
+ * (Common) subjects of their semester, the roll is checked and saved. Electives (Optional subjects) are not put on by
+ * Auto; a student adds them as improvement / additional courses. Everything below is worked out from the curriculum and
+ * student data, so the same data serves every semester.
+ */
+
+/** One student's line on the saved roll. */
+export interface RollLine {
+  student: StudentData;
+  registerNo: string;
+  semester: number;
+  /** The codes in the paper columns (Paper 1, Paper 2 ...): the regular subjects of the semester, in serial order. */
+  papers: string[];
+  /** Arrear papers (failed or absent at an earlier exam), on lines of their own under the student. */
+  arrears: SubjectData[];
+  /** Number of registrations (the "Subjects" column). */
+  subjects: number;
+  /** Fees payable: each paper's exam fee (its arrear fee for an arrear paper, Setup > Subjects) plus the application fee, once. */
+  fee: number;
+}
+
+export const APPLICATION_FEE = BATCH2022.level.fees['Application fee'];
+
+/** The regular (Common) subjects of a branch's semester: what Auto registers every student for. */
+export const regularSubjects = (branch: BranchCode, semester: number): SubjectData[] =>
+  subjectsOfSemester(branch, semester).filter((s) => s.type === 'Common');
+
+/** The electives (Optional subjects) of a branch's semester, which Auto leaves off. */
+export const electives = (branch: BranchCode, semester: number): SubjectData[] =>
+  subjectsOfSemester(branch, semester).filter((s) => s.type === 'Optional');
+
+/**
+ * The roll Auto builds for a branch in a semester, in the order the screen lists it (section, then roll number).
+ * Every student of the batch is on it: the semester-7 transfer and rejoin keep Meena Kumari on the CSE roll from
+ * semester 7, and she was on the rolls of semesters 1 to 6 because the moves are recorded only when semester 7 starts.
+ */
+export function expectedRoll(branch: BranchCode, semester: number): RollLine[] {
+  const regular = regularSubjects(branch, semester);
+  const regularFee = regular.reduce((n, s) => n + s.examFee, 0);
+  return [...studentsOf(branch)]
+    .sort((a, b) => a.section.localeCompare(b.section) || a.rollNo.localeCompare(b.rollNo) || a.admissionNo.localeCompare(b.admissionNo))
+    .map((student) => {
+      const arrears = arrearPapersOf(student.admissionNo, semester);
+      return {
+        student,
+        registerNo: expectedRegisterNo(student),
+        semester,
+        papers: regular.map((s) => s.code),
+        arrears,
+        subjects: regular.length + arrears.length,
+        fee: regularFee + arrears.reduce((n, s) => n + s.arrearFee, 0) + APPLICATION_FEE,
+      };
+    });
+}
+
+/**
+ * The arrears a student writes at a semester's exam, from the marks plan: the app puts every paper failed (or missed)
+ * at the previous exam on the next roll by itself, and Auto keeps them.
+ */
+export const arrearPapersOf = (admissionNo: string, semester: number): SubjectData[] =>
+  arrearsWrittenIn(semester)
+    .filter((a) => a.admissionNo === admissionNo)
+    .map((a) => subjectByCode(a.subjectCode))
+    .sort((a, b) => a.semester - b.semester || a.code.localeCompare(b.code));
+
+/** What the line above the roll says: "N students · M registrations · fees payable Rs. X". */
+export function rollSummary(branch: BranchCode, semester: number): { students: number; registrations: number; fees: number } {
+  const roll = expectedRoll(branch, semester);
+  return {
+    students: roll.length,
+    registrations: roll.reduce((n, l) => n + l.subjects, 0),
+    fees: roll.reduce((n, l) => n + l.fee, 0),
+  };
+}
+
+/** Money as the screen shows it (Indian grouping, no needless decimals): 7500 -> "7,500". */
+export const rupees = (n: number): string => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+
+/** The registration rules the roll's Options dialog shows: the same values as Exam Settings > Registration. */
+export const ROLL_OPTIONS = { additionalCoursesPerSemester: 2, enrolMandatorily: true } as const;
