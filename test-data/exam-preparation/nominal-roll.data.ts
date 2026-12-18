@@ -1,7 +1,7 @@
 import { BATCH2022, BranchCode } from '../setup/programmes-branches.data';
 import { StudentData, expectedRegisterNo, studentsOf } from '../setup/students.data';
 import { SubjectData, subjectByCode, subjectsOfSemester } from '../setup/subjects.data';
-import { arrearsWrittenIn } from '../results/marks-plan.data';
+import { AttemptCycle, arrearsWrittenIn } from '../results/marks-plan.data';
 
 /**
  * Nominal Roll (EP-01): for an exam cycle, batch and branch, which subjects each student registers for.
@@ -19,6 +19,11 @@ export interface RollLine {
   semester: number;
   /** The codes in the paper columns (Paper 1, Paper 2 ...): the regular subjects of the semester, in serial order. */
   papers: string[];
+  /**
+   * Whether those papers are ticked: always in an end-semester exam. A supplementary exam shows the same columns (the
+   * semester's own subjects) but ticks none: it registers arrears only.
+   */
+  papersTicked: boolean;
   /** Arrear papers (failed or absent at an earlier exam), on lines of their own under the student. */
   arrears: SubjectData[];
   /** Number of registrations (the "Subjects" column). */
@@ -54,6 +59,7 @@ export function expectedRoll(branch: BranchCode, semester: number): RollLine[] {
         registerNo: expectedRegisterNo(student),
         semester,
         papers: regular.map((s) => s.code),
+        papersTicked: true,
         arrears,
         subjects: regular.length + arrears.length,
         fee: regularFee + arrears.reduce((n, s) => n + s.arrearFee, 0) + APPLICATION_FEE,
@@ -65,15 +71,36 @@ export function expectedRoll(branch: BranchCode, semester: number): RollLine[] {
  * The arrears a student writes at a semester's exam, from the marks plan: the app puts every paper failed (or missed)
  * at the previous exam on the next roll by itself, and Auto keeps them.
  */
-export const arrearPapersOf = (admissionNo: string, semester: number): SubjectData[] =>
+export const arrearPapersOf = (admissionNo: string, semester: AttemptCycle): SubjectData[] =>
   arrearsWrittenIn(semester)
     .filter((a) => a.admissionNo === admissionNo)
     .map((a) => subjectByCode(a.subjectCode))
     .sort((a, b) => a.semester - b.semester || a.code.localeCompare(b.code));
 
+/** The semester the batch is in during the supplementary exam after semester 8 (same academic year and half). */
+export const SUPPLEMENTARY_SEMESTER = 8;
+
+/**
+ * The roll Auto builds for a branch in the supplementary exam after semester 8: every student of the branch is on it,
+ * in semester 8, with semester 8's own subjects in the paper columns left unticked, and only the arrears the marks plan
+ * retakes there registered. The application fee is charged only to a student who registers for something
+ * (`rollStudentFees` in @ems/shared), so a branch with no arrears has a roll of students with nothing to pay.
+ */
+export function expectedSupplementaryRoll(branch: BranchCode): RollLine[] {
+  return expectedRoll(branch, SUPPLEMENTARY_SEMESTER).map((line) => {
+    const arrears = arrearPapersOf(line.student.admissionNo, 'SUPPLEMENTARY');
+    const fees = arrears.reduce((n, s) => n + s.arrearFee, 0);
+    return { ...line, papersTicked: false, arrears, subjects: arrears.length, fee: arrears.length > 0 ? fees + APPLICATION_FEE : 0 };
+  });
+}
+
+/** The roll of a branch in a cycle: a semester's end-semester exam, or the supplementary one. */
+export const expectedRollOf = (branch: BranchCode, attempt: AttemptCycle): RollLine[] =>
+  attempt === 'SUPPLEMENTARY' ? expectedSupplementaryRoll(branch) : expectedRoll(branch, attempt);
+
 /** What the line above the roll says: "N students · M registrations · fees payable Rs. X". */
-export function rollSummary(branch: BranchCode, semester: number): { students: number; registrations: number; fees: number } {
-  const roll = expectedRoll(branch, semester);
+export function rollSummary(branch: BranchCode, semester: AttemptCycle): { students: number; registrations: number; fees: number } {
+  const roll = expectedRollOf(branch, semester);
   return {
     students: roll.length,
     registrations: roll.reduce((n, l) => n + l.subjects, 0),

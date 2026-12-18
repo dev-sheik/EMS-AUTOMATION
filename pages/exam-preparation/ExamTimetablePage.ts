@@ -2,10 +2,12 @@ import { Download, Locator, Page, expect } from '@playwright/test';
 import {
   BATCH2022,
   ExamCycleData,
+  SUPPLEMENTARY_CYCLE,
   TimetableEntry,
   cycleOfSemester,
   cycleOptionLabel,
   examStartDate,
+  supplementaryTimetable,
   timetableOfSemester,
 } from '../../test-data';
 import { BasePage } from '../BasePage';
@@ -138,18 +140,21 @@ export class ExamTimetablePage extends BasePage {
       await expect(this.arrearPanel).toContainText(`${arrears.length} subjects`);
       await expect(this.panelRows(this.arrearPanel)).toHaveCount(arrears.length);
     }
-    for (const e of entries) {
-      const cells = this.rowOf(e.subject.code).getByRole('cell');
-      await expect(cells.nth(1)).toHaveText(String(e.subject.semester));
-      await expect(cells.nth(2)).toHaveText(e.subject.code);
-      // Papers that are not written examinations carry a "Practical" tag after the name.
-      await expect(cells.nth(3)).toHaveText(new RegExp(`^${escape(e.subject.name)}${e.written ? '' : '\\s*Practical'}$`));
-      await expect(cells.nth(4)).toHaveText(String(e.writers));
-      await expect(this.qpBox(e.subject.code)).toHaveValue(e.qpCode);
-      await expect(this.dateBox(e.subject.code)).toHaveValue(e.examDate);
-      await expect(cells.nth(6)).toContainText(weekday(e.examDate));
-      await expect(this.sessionSelect(e.subject.code)).toHaveValue(e.session);
-    }
+    for (const e of entries) await this.expectEntry(e);
+  }
+
+  /** One paper's line: sem, code, name, students, Q.P. code, date with its weekday, session. */
+  async expectEntry(e: TimetableEntry): Promise<void> {
+    const cells = this.rowOf(e.subject.code).getByRole('cell');
+    await expect(cells.nth(1)).toHaveText(String(e.subject.semester));
+    await expect(cells.nth(2)).toHaveText(e.subject.code);
+    // Papers that are not written examinations carry a "Practical" tag after the name.
+    await expect(cells.nth(3)).toHaveText(new RegExp(`^${escape(e.subject.name)}${e.written ? '' : '\\s*Practical'}$`));
+    await expect(cells.nth(4)).toHaveText(String(e.writers));
+    await expect(this.qpBox(e.subject.code)).toHaveValue(e.qpCode);
+    await expect(this.dateBox(e.subject.code)).toHaveValue(e.examDate);
+    await expect(cells.nth(6)).toContainText(weekday(e.examDate));
+    await expect(this.sessionSelect(e.subject.code)).toHaveValue(e.session);
   }
 
   /* ---------- start dates ---------- */
@@ -250,6 +255,40 @@ export class ExamTimetablePage extends BasePage {
         await expect(this.sessionSelect(e.subject.code)).toHaveValue(e.session);
       }
     }
+    return result;
+  }
+
+  /**
+   * The supplementary exam's timetable: its arrear papers only (the batch writes no regular paper in it). A registered
+   * arrear keeps the Q.P. code its subject was given before (the app carries it over by itself), so only the date and
+   * session are set here. No department start dates: they belong to an end-semester exam's own papers.
+   */
+  async ensureSupplementary(): Promise<Record<string, EnsureResult>> {
+    const entries = supplementaryTimetable();
+    const result: Record<string, EnsureResult> = {};
+    await this.open();
+    await this.showCycle(SUPPLEMENTARY_CYCLE);
+    await expect(this.panelRows(this.arrearPanel), `the arrear papers of ${SUPPLEMENTARY_CYCLE.name} (nominal roll)`).toHaveCount(entries.length);
+    for (const e of entries) {
+      const code = e.subject.code;
+      await expect(this.qpBox(code), `${code} keeps the Q.P. code it was given in semester ${e.subject.semester}`).toHaveValue(e.qpCode);
+      const date = await this.dateBox(code).inputValue();
+      const session = await this.sessionSelect(code).inputValue();
+      if (date === '' && session === '') {
+        await this.dateBox(code).fill(e.examDate);
+        await this.sessionSelect(code).selectOption(e.session);
+        result[code] = 'created';
+      } else {
+        expect(`${date} ${session}`, `date and session of ${code}`).toBe(`${e.examDate} ${e.session}`);
+        result[code] = 'verified';
+      }
+    }
+    if (Object.values(result).includes('created')) {
+      await this.save();
+      await this.open();
+      await this.showCycle(SUPPLEMENTARY_CYCLE);
+    }
+    for (const e of entries) await this.expectEntry(e);
     return result;
   }
 }

@@ -16,7 +16,7 @@ import { ensureStudents } from '../../utils/ensure/ensureStudents';
 import { ensureSubjects } from '../../utils/ensure/ensureSubjects';
 import { ensureUserPrivileges } from '../../utils/ensure/ensureUserPrivileges';
 import { rememberEnsures } from '../../utils/ensure/once';
-import { AUTOMATED_THROUGH_SEMESTER, semesterSteps } from '../../utils/flow/conductSemester';
+import { AUTOMATED_THROUGH_SEMESTER, type SemesterStep, graduationSteps, semesterSteps, supplementarySteps } from '../../utils/flow/conductSemester';
 
 // In this flow a step's prerequisites were verified by the steps before it, so each ensure runs once per run (see
 // utils/ensure/once.ts). Set at load, so a worker restarted after a failure has it on too.
@@ -32,7 +32,8 @@ const SETUP_TIMEOUT = 30 * 60 * 1000;
 
 /**
  * Batch 2022's whole life in the app, like a real college: the setup a college does before the batch's first exam,
- * then each of the 8 semesters conducted in turn (see utils/flow/conductSemester.ts). Every step ensures its data:
+ * then each of the 8 semesters conducted in turn (see utils/flow/conductSemester.ts), the supplementary exam for the
+ * paper still pending after semester 8, and graduation: every student's consolidated grade sheet and classification. Every step ensures its data:
  * created when missing, otherwise verified, so the flow can be run again on the same database.
  *
  * Transfer and Rejoin Handling is not part of the setup: its moves are events of semester 7 and are recorded there.
@@ -65,17 +66,35 @@ test.describe(`Full flow: batch ${BATCH_YEAR} from setup to graduation`, () => {
   }
 
   for (let n = 1; n <= SEMESTERS; n++) {
-    test(`semester ${n}: ${semesterSteps(n).map((s) => s.name).join('; ')}`, async ({ sharedPage }, testInfo) => {
+    test(`semester ${n}: ${semesterSteps(n).map((s) => s.name).join('; ')}`, async ({ sharedPage }) => {
       // The flow stops at the last semester whose exam process is automated, so the batch never moves on past a
       // semester it has not sat.
       test.fixme(n > AUTOMATED_THROUGH_SEMESTER, `semester ${n}'s exam process is not automated yet (automated through semester ${AUTOMATED_THROUGH_SEMESTER})`);
       test.setTimeout(SEMESTER_TIMEOUT);
-      for (const step of semesterSteps(n)) {
-        await test.step(step.name, async () => {
-          const result = await step.run(sharedPage);
-          testInfo.annotations.push({ type: 'ensure', description: `semester ${n}, ${step.name}: ${JSON.stringify(result ?? 'done')}` });
-        });
-      }
+      await runSteps(`semester ${n}`, semesterSteps(n), sharedPage);
+    });
+  }
+
+  // After the last semester: the supplementary exam, then graduation. Both wait for semester 8 to be conducted.
+  const lifeEnd: readonly { name: string; steps: SemesterStep[] }[] = [
+    { name: 'supplementary exam', steps: supplementarySteps() },
+    { name: 'graduation', steps: graduationSteps() },
+  ];
+  for (const stage of lifeEnd) {
+    test(`${stage.name}: ${stage.steps.map((s) => s.name).join('; ')}`, async ({ sharedPage }) => {
+      test.fixme(AUTOMATED_THROUGH_SEMESTER < SEMESTERS, `the ${stage.name} follows semester ${SEMESTERS}, which is not automated yet`);
+      test.setTimeout(SEMESTER_TIMEOUT);
+      await runSteps(stage.name, stage.steps, sharedPage);
     });
   }
 });
+
+/** Runs a stage's steps in order, each as a report step, and records what each ensured. */
+async function runSteps(stage: string, steps: readonly SemesterStep[], page: Page): Promise<void> {
+  for (const step of steps) {
+    await test.step(step.name, async () => {
+      const result = await step.run(page);
+      test.info().annotations.push({ type: 'ensure', description: `${stage}, ${step.name}: ${JSON.stringify(result ?? 'done')}` });
+    });
+  }
+}

@@ -71,6 +71,8 @@ export default defineConfig({
     ...['setup', 'exam-preparation', 'results', 'reports', 'full-flow'].map((name) => ({
       name,
       testDir: `./tests/${name}`,
+      // One full-flow test is a whole module or semester with its prerequisites re-checked, at human speed.
+      ...(name === 'full-flow' ? { timeout: 3_600_000 } : {}),
       use: { ...devices['Desktop Chrome'] },
     })),
   ],

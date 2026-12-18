@@ -1,4 +1,4 @@
-import { ExamCycleData, cycleOfSemester } from './exam-settings.data';
+import { ExamCycleData, SUPPLEMENTARY_CYCLE, cycleOfSemester } from './exam-settings.data';
 
 /**
  * Result Publication (SU-14): for every exam cycle, whether its results are published and from which date. A cycle
@@ -17,6 +17,9 @@ export function publicationDate(semesterNo: number): string {
   const cycle = cycleOfSemester(semesterNo);
   return cycle.semester === 'Odd' ? `${cycle.year + 1}-01-20` : `${cycle.year + 1}-06-20`;
 }
+
+/** The day the supplementary exam's results are published: 20 August, about six weeks after its July exam. */
+export const SUPPLEMENTARY_PUBLICATION_DATE = `${SUPPLEMENTARY_CYCLE.year + 1}-08-20`;
 
 /** A date still to come, to see a published row wait as "Scheduled" (restored afterwards). */
 export const FUTURE_PUBLICATION_DATE = '2099-01-20';

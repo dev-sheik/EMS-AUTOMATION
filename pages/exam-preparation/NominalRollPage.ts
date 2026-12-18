@@ -1,8 +1,12 @@
 import { Download, Locator, Page, expect } from '@playwright/test';
-import { BATCH2022, BranchCode, ExamCycleData, RollLine, cycleOfSemester, expectedRoll, rollSummary, rupees } from '../../test-data';
+import { BATCH2022, BranchCode, ExamCycleData, RollLine, SUPPLEMENTARY_CYCLE, cycleOfSemester, expectedRollOf, rollSummary, rupees } from '../../test-data';
+import type { AttemptCycle } from '../../test-data/results/marks-plan.data';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
 import { onceConfirm } from '../../utils/confirm';
+
+/** The exam cycle of an attempt: a semester's end-semester cycle, or the supplementary one after semester 8. */
+const cycleOf = (attempt: AttemptCycle): ExamCycleData => (attempt === 'SUPPLEMENTARY' ? SUPPLEMENTARY_CYCLE : cycleOfSemester(attempt));
 
 const BRANCH_NAME: Record<BranchCode, string> = {
   CSE: BATCH2022.branches[0].name,
@@ -101,10 +105,10 @@ export class NominalRollPage extends BasePage {
     await this.expectSettled();
   }
 
-  /** Opens the screen on a semester's roll of one branch. */
-  async openRoll(semesterNo: number, branch: BranchCode): Promise<void> {
+  /** Opens the screen on one branch's roll of a semester's exam (or of the supplementary exam). */
+  async openRoll(attempt: AttemptCycle, branch: BranchCode): Promise<void> {
     await this.open();
-    await this.show(cycleOfSemester(semesterNo), branch);
+    await this.show(cycleOf(attempt), branch);
   }
 
   /** Waits until the screen shows either a roll or the "nothing saved yet" text (not a list that is still loading). */
@@ -135,15 +139,18 @@ export class NominalRollPage extends BasePage {
     return this.page.getByRole('checkbox', { name: `${studentName}: ${code}`, exact: true });
   }
 
-  async expectSummary(branch: BranchCode, semesterNo: number): Promise<void> {
-    const s = rollSummary(branch, semesterNo);
+  async expectSummary(branch: BranchCode, attempt: AttemptCycle): Promise<void> {
+    const s = rollSummary(branch, attempt);
     await expect(this.summary).toContainText(`${s.students} students · ${s.registrations} registrations`);
     await expect(this.summary).toContainText(`fees payable Rs. ${rupees(s.fees)}`);
   }
 
-  /** The roll on screen is exactly the expected one: every student in order, their semester, papers ticked and fee. */
-  async expectRoll(branch: BranchCode, semesterNo: number): Promise<void> {
-    const roll = expectedRoll(branch, semesterNo);
+  /**
+   * The roll on screen is exactly the expected one: every student in order, their semester, papers (ticked in an
+   * end-semester exam, left unticked in the supplementary one), arrears and fee.
+   */
+  async expectRoll(branch: BranchCode, attempt: AttemptCycle): Promise<void> {
+    const roll = expectedRollOf(branch, attempt);
     await expect(this.studentRows).toHaveCount(roll.length);
     const papers = roll[0]?.papers.length ?? 0;
     await expect(this.table.getByRole('columnheader', { name: /^Paper \d+$/ })).toHaveCount(papers);
@@ -156,14 +163,14 @@ export class NominalRollPage extends BasePage {
       await expect(cells.nth(3)).toHaveText(String(line.semester));
       for (const [p, code] of line.papers.entries()) {
         await expect(cells.nth(4 + p)).toContainText(code);
-        await expect(this.tick(line.student.name, code)).toBeChecked();
+        await expect(this.tick(line.student.name, code)).toBeChecked({ checked: line.papersTicked });
       }
       for (const arrear of line.arrears) await expect(this.arrearTick(line.student.name, arrear.code)).toBeChecked();
       // After the papers: improvement / additional, subjects, fees.
       await expect(cells.nth(4 + papers + 1)).toHaveText(String(line.subjects));
       await expect(cells.nth(4 + papers + 2)).toHaveText(rupees(line.fee));
     }
-    await this.expectSummary(branch, semesterNo);
+    await this.expectSummary(branch, attempt);
   }
 
   /* ---------- actions ---------- */
@@ -205,24 +212,25 @@ export class NominalRollPage extends BasePage {
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
 
   /**
-   * The saved roll of a branch for a semester's end-semester exam: if one is saved, it is checked against the data;
-   * otherwise it is built with Auto, checked before saving, saved, and checked again after a fresh visit.
+   * The saved roll of a branch for a semester's end-semester exam (or the supplementary exam): if one is saved, it is
+   * checked against the data; otherwise it is built with Auto, checked before saving, saved, and checked again after a
+   * fresh visit.
    */
-  async ensureRoll(semesterNo: number, branch: BranchCode): Promise<EnsureResult> {
-    await this.openRoll(semesterNo, branch);
+  async ensureRoll(attempt: AttemptCycle, branch: BranchCode): Promise<EnsureResult> {
+    await this.openRoll(attempt, branch);
     if (await this.summary.isVisible()) {
-      await this.expectRoll(branch, semesterNo);
+      await this.expectRoll(branch, attempt);
       return 'verified';
     }
 
     await this.auto();
     // A roll that has never been saved says so until it is.
     await expect(this.summary).toContainText('not saved yet');
-    await this.expectRoll(branch, semesterNo);
+    await this.expectRoll(branch, attempt);
     await this.save();
 
-    await this.openRoll(semesterNo, branch);
-    await this.expectRoll(branch, semesterNo);
+    await this.openRoll(attempt, branch);
+    await this.expectRoll(branch, attempt);
     return 'created';
   }
 
@@ -230,6 +238,16 @@ export class NominalRollPage extends BasePage {
   async ensureSemester(semesterNo: number): Promise<Record<string, EnsureResult>> {
     const result: Record<string, EnsureResult> = {};
     for (const branch of ['CSE', 'ECE'] as const) result[`semester ${semesterNo} ${branch}`] = await this.ensureRoll(semesterNo, branch);
+    return result;
+  }
+
+  /**
+   * Both branches' rolls for the supplementary exam after semester 8. Auto puts every student on (in semester 8) and
+   * registers only the arrears still pending; a branch with none is saved too, as a college would, with nobody writing.
+   */
+  async ensureSupplementary(): Promise<Record<string, EnsureResult>> {
+    const result: Record<string, EnsureResult> = {};
+    for (const branch of ['CSE', 'ECE'] as const) result[`${SUPPLEMENTARY_CYCLE.name} ${branch}`] = await this.ensureRoll('SUPPLEMENTARY', branch);
     return result;
   }
 }

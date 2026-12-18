@@ -1,6 +1,6 @@
 import { Locator, Page, expect } from '@playwright/test';
 import { BATCH2022, type BranchCode } from '../../test-data/setup/programmes-branches.data';
-import { type ExpectedGradeSheet, shown } from '../../test-data/results/grade-sheet.data';
+import { type ExpectedGradeSheet, notClearedWarning, shown } from '../../test-data/results/grade-sheet.data';
 import { BasePage } from '../BasePage';
 
 const BRANCH_NAME: Record<BranchCode, string> = {
@@ -176,5 +176,37 @@ export class ConsolidatedGradeSheetPage extends BasePage {
     await expect(this.summary('Total credits earned'), `${s.student.name}: credits`).toHaveText(shown(s.totalCredits));
     await expect(this.summary('Cumulative grade point average (CGPA)'), `${s.student.name}: CGPA`).toHaveText(shown(s.cgpa));
     await expect(this.summary('Final classification'), `${s.student.name}: classification`).toHaveText(s.classification);
+  }
+
+  /**
+   * Whether a sheet can be printed: a student with a course still to clear is warned and Print stays off; everyone else
+   * has no warning and Print is on. Print is only ever checked, never clicked (an issue is permanent history).
+   */
+  async expectPrintable(s: ExpectedGradeSheet): Promise<void> {
+    if (s.notCleared > 0) {
+      await expect(this.alert, `${s.student.name} has ${s.notCleared} course(s) to clear`).toHaveText(notClearedWarning(s.notCleared));
+      await expect(this.printButton).toBeDisabled();
+      for (const code of s.notClearedCodes) await expect(this.coursesTable.getByRole('cell', { name: code, exact: true })).toHaveCount(0);
+    } else {
+      await expect(this.alert, `${s.student.name} has cleared every course`).toHaveCount(0);
+      await expect(this.printButton).toBeEnabled();
+    }
+  }
+
+  /**
+   * Every sheet of a branch, as the published results stand (`sheets` from `expectedGradeSheets`): the list, then each
+   * student's sheet and whether it can be printed. A read-only screen, so there is nothing to create, only to verify.
+   */
+  async verifyBranch(branch: BranchCode, sheets: readonly ExpectedGradeSheet[], medium: string): Promise<Record<string, 'verified'>> {
+    const result: Record<string, 'verified'> = {};
+    await this.openBranch(branch);
+    await this.expectStudentList(sheets);
+    for (const s of sheets) {
+      await this.choose(s.registerNo);
+      await this.expectSheet(s, medium);
+      await this.expectPrintable(s);
+      result[`${s.registerNo} CGPA ${shown(s.cgpa)} ${s.classification}`] = 'verified';
+    }
+    return result;
   }
 }

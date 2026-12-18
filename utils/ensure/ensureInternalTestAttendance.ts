@@ -10,7 +10,10 @@ import { once } from './once';
  */
 export async function ensureInternalTestAttendance(page: Page, semesterNo: number): Promise<Record<string, EnsureResult>> {
   return once(`ensureInternalTestAttendance:${semesterNo}`, async () => {
-    await ensureInternalTestTimetable(page, semesterNo);
+    // No timetable (the app offers no papers for this semester, see InternalTestTimetablePage.papersOffered) means no
+    // dated tests to take attendance at.
+    const timetable = await ensureInternalTestTimetable(page, semesterNo);
+    if (Object.keys(timetable).length === 0) return {};
     return new InternalTestAttendancePage(page).ensureSemester(semesterNo);
   });
 }

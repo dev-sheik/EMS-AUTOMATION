@@ -48,3 +48,14 @@ cp .env.example .env     # then edit credentials
 ## CI/CD
 
 `.github/workflows/playwright.yml`: lint + typecheck, then tests sharded 3 ways, artifacts (reports, traces) uploaded. Configure secrets `STANDARD_USER`, `STANDARD_PASSWORD`, `API_TOKEN`. Docker: `docker build -t pw . && docker run --rm pw`.
+
+## Jenkins (local)
+
+The [Jenkinsfile](Jenkinsfile) runs the suite on a local Windows Jenkins, straight from the project folder (no Docker).
+
+1. Start EMS (front-end `:5173`, API `:4000`) and make sure `.env` has `ADMIN_PASSWORD`.
+2. In Jenkins create a *Pipeline* job `EMS-Automation-Tests`. Use *Pipeline script from SCM* (Git, repo path of this folder, branch `master`, script path `Jenkinsfile`) or paste the file into *Pipeline script*.
+3. *Build with Parameters*: pick `COMPONENT` (one spec file or `all`), `TEST_ENV` and the EMS URLs.
+4. Results: JUnit trend on the job page, and archived `reports/` (HTML, Allure, JUnit) and `test-results/` (traces, videos).
+
+`HEADED` shows the browser; that only works if Jenkins runs as your logged-in user, not as a Windows service. After adding a spec file, add it to the `COMPONENT` list.

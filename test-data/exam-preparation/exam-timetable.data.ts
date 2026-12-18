@@ -1,7 +1,8 @@
-import { cycleOfSemester } from '../setup/exam-settings.data';
+import { SUPPLEMENTARY_CYCLE, cycleOfSemester } from '../setup/exam-settings.data';
 import { HOLIDAYS } from '../setup/holidays.data';
 import { BATCH2022, BranchCode } from '../setup/programmes-branches.data';
-import { SubjectData } from '../setup/subjects.data';
+import { SubjectData, subjectByCode } from '../setup/subjects.data';
+import { arrearsWrittenIn } from '../results/marks-plan.data';
 import { expectedRoll, regularSubjects } from './nominal-roll.data';
 import { arrearPapers, qpCodeOf } from './qp-codes.data';
 
@@ -82,6 +83,29 @@ export function timetableOf(branch: BranchCode, semester: number): TimetableEntr
 }
 
 export const timetableOfSemester = (semester: number): TimetableEntry[] => (['CSE', 'ECE'] as const).flatMap((b) => timetableOf(b, semester));
+
+/** The day the supplementary exam after semester 8 starts: the first working day of July (results of semester 8 are out on 20 June). */
+export function supplementaryStartDate(): string {
+  let d = `${SUPPLEMENTARY_CYCLE.year + 1}-07-01`;
+  while (!isWorkingDay(d)) d = addDays(d, 1);
+  return d;
+}
+
+/**
+ * The published timetable of the supplementary exam: only arrear papers (it has no regular ones), one a working day
+ * from the start date, in the forenoon (nobody writes a regular paper alongside, so the afternoon convention of an
+ * end-semester exam does not apply), in Q.P. code order.
+ */
+export function supplementaryTimetable(): TimetableEntry[] {
+  const writers = new Map<string, number>();
+  for (const a of arrearsWrittenIn('SUPPLEMENTARY')) writers.set(a.subjectCode, (writers.get(a.subjectCode) ?? 0) + 1);
+  const subjects = [...writers.keys()].map(subjectByCode).sort((a, b) => qpCodeOf(a).localeCompare(qpCodeOf(b)));
+  let day = supplementaryStartDate();
+  return subjects.map((subject, i) => {
+    if (i > 0) day = nextWorkingDay(day);
+    return { subject, qpCode: qpCodeOf(subject), examDate: day, session: 'FORENOON', written: subject.category === 'Theory', arrear: true, writers: writers.get(subject.code) as number };
+  });
+}
 
 /** The department names the screen lists, for the start dates ("Start date of <name>"). */
 export const BRANCH_NAMES = BATCH2022.branches.map((b) => b.name);

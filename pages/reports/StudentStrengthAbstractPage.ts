@@ -95,4 +95,18 @@ export class StudentStrengthAbstractPage extends BasePage {
     await this.excelButton.click();
     return download;
   }
+
+  /**
+   * A report has nothing to create: the cycle's report (built from its saved nominal rolls) must show every expected
+   * line, and the Total line must add them up.
+   */
+  async verifyCycle(cycle: Pick<ExamCycleData, 'year' | 'semester' | 'term' | 'name'>, expected: readonly StrengthLine[]): Promise<Record<string, 'verified'>> {
+    await this.openCycle(cycle);
+    await expect(this.heading).toContainText(strengthCycleLabel(cycle));
+    for (const line of expected) await this.expectLine(line);
+    const { lines, total } = await this.readCounts();
+    const sum = (i: number) => lines.reduce((n, l) => n + (l[i] ?? 0), 0);
+    expect(total, `the Total line of ${cycle.name} adds up its lines`).toEqual(total.map((_, i) => sum(i)));
+    return { [`${cycle.name} strength`]: 'verified' };
+  }
 }

@@ -171,8 +171,10 @@ Coding style: comments explain *why* in plain words; descriptive test titles wri
 6. **After any failed test Playwright restarts the worker**, which means a new browser and a new login. A red test therefore also slows the rest of the run.
 7. **Duplicate labels**: `getByLabel('Year')`-style locators can match several controls; use `{ exact: true }`, scope with `getByRole('group', { name })`, or use ids. Tables: the list table is the first table; detail tables come after.
 8. **Number/amount inputs**: `AmountInput` is a text field that accepts only digits and a limited number of decimals and shows values like `8.5`; compare numerically. Plain `type=number` inputs ignore some typing.
-9. **Tool quirks on this machine (Windows)**: Python is not installed (use node, sed, or the editor tools); `/tmp` is not `C:\tmp`; Git Bash and PowerShell have different syntax; the Playwright global setup prints a log line to stdout, which breaks piping `--reporter=json` (use `PLAYWRIGHT_JSON_OUTPUT_NAME`).
+9. **Tool quirks on this machine (Windows)**: most source files use CRLF line endings, so a scripted search-and-replace with multi-line text silently matches nothing unless it normalises line endings (and checks that it matched); prefer the editor tools. Python is not installed (use node, sed, or the editor tools); `/tmp` is not `C:\tmp`; Git Bash and PowerShell have different syntax; the Playwright global setup prints a log line to stdout, which breaks piping `--reporter=json` (use `PLAYWRIGHT_JSON_OUTPUT_NAME`).
 10. **Local DB hygiene**: if something half-created is blocking, fix it through the UI or a targeted SQL statement on the *scratch* DB only (container `ems-src-db-1`). Never touch the owner's `ems-db-1`.
+11. **The exam timetable data holds arrear lines too** (`timetableOf` adds the cycle's arrear papers, `arrear: true`). Anything that builds "regular" papers from it must filter them out, or an arrear is counted twice (the semester-2 attendance/dummy-numbering failure on QPCS1003).
+12. **Internal Test Timetable looks subjects up by the cycle's year** (`academicYear: cycle.year` in the server), but batch 2022's subjects are all stored under 2022. From semester 3 on (cycle year 2023+) the screen says "No subjects are set up for semester N of YEAR for this batch." `InternalTestTimetablePage.papersOffered` detects it and the flow skips that semester's internal test timetable and attendance (internal marks still run). Reported as an app bug.
 
 ## 8. Module status (update this table when a module is finished)
 
@@ -198,7 +200,11 @@ Setup (`tests/setup`):
 
 Exam Preparation (14 modules), Results (4) and Reports (1) are stubs (`test.fixme`). Login smoke tests (`tests/smoke`, `tests/ui/login`) pass.
 
-Full flow (`tests/full-flow/full-flow.spec.ts`): runs the whole Setup chain, then semesters 1–8 from `semesterSteps(n)` in `utils/flow/conductSemester.ts` (make the semester's cycle current → that semester's events, e.g. the semester-7 moves → its exam process). Semesters past `AUTOMATED_THROUGH_SEMESTER` (now 0) are `fixme` so the batch never moves past a semester it has not sat. As each exam process module is built, add its step to `semesterSteps` and raise that constant.
+Full flow (`tests/full-flow/full-flow.spec.ts`): runs the whole Setup chain, then semesters 1–8 from `semesterSteps(n)` in `utils/flow/conductSemester.ts` (make the semester's cycle current → that semester's events, e.g. the semester-7 moves → its exam process, with the Student Strength Abstract report checked after each roll), then the end of the batch's life:
+- after semester 8's results: every consolidated grade sheet as the results stand (Divya Lakshmi still has CS7002, so she is warned and cannot be printed);
+- **supplementary exam** (`supplementarySteps()`, SUPPLEMENTARY JUN/JUL 2026): add the cycle and make it current → arrears-only nominal roll (`NominalRollPage.ensureSupplementary`) → date the arrear paper (`ExamTimetablePage.ensureSupplementary`, Q.P. code carries over by itself) → attendance → dummy numbers → mark entry → individual mark entry → publish (20 Aug 2026). Left out on purpose: Q.P. setting/examiner appointments (done for the paper's first exam), seating (one candidate), moderation (the app never moderates an arrear), internal tests (screens offer end-semester cycles only);
+- **graduation** (`graduationSteps()`): every grade sheet complete, CGPA and classification, Print enabled (never clicked).
+`AUTOMATED_THROUGH_SEMESTER` is 8; anything past it is `fixme` so the batch never moves past a semester it has not sat. Not yet run end to end against a live app (added 2026-12-18).
 
 Not covered yet, to pick up later: Holidays "Print list" (it opens the browser print dialog, which blocks a headed run); hiding contact/bank details from READ-only users (needs a second login), photo upload on Students, signature uploads on Institution Settings.
 
@@ -209,6 +215,7 @@ Not covered yet, to pick up later: Holidays "Print list" (it opens the browser p
 - (2026-12-16, perinbaraj-dev) Programmes screen never passes `fieldErrors` to `ProgrammeForm`, so a refused save (e.g. missing code) shows no message. Students form: the generic text-field helper omits `error`, so Full name / Admission no. / Email / Aadhaar refusals show nothing. Both tests assert only "still editing, nothing saved" until fixed.
 - The "Must change password" flag appears not to be enforced.
 - The dev team's own spec for the valuation scheme is stale because that form section is hidden.
+- (2026-12-18) Internal Test Timetable (`internal-test-timetable.service.ts`) filters subjects by `academicYear: cycle.year` instead of the batch year, so no batch can timetable internal tests from semester 3 on (trap 12).
 
 ## 10. When you finish a piece of work
 

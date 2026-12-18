@@ -1,7 +1,7 @@
 import { AttemptCycle, arrearsWrittenIn, plannedOutcome } from '../results/marks-plan.data';
 import { StudentData, STUDENTS, expectedRegisterNo } from '../setup/students.data';
 import { SubjectData, subjectByCode } from '../setup/subjects.data';
-import { SESSION_LABEL, TimetableEntry, shortDate, timetableOfSemester } from './exam-timetable.data';
+import { SESSION_LABEL, TimetableEntry, shortDate, supplementaryTimetable, timetableOfSemester } from './exam-timetable.data';
 import { expectedRoll } from './nominal-roll.data';
 import { qpCodeOf } from './qp-codes.data';
 
@@ -31,7 +31,7 @@ export interface AttendancePaperPlan {
   qpCode: string;
   subject: SubjectData;
   kind: 'Regular' | 'Arrear';
-  /** The published date and session of a regular paper; null for an arrear paper (dated by the timetable module). */
+  /** The published date and session of the paper (regular or arrear); null only if the timetable data has none. */
   timetable: TimetableEntry | null;
   /** Everyone registered for the paper, in register number order (the screen's order). */
   students: PaperStudent[];
@@ -54,13 +54,16 @@ const examOrder = (a: TimetableEntry, b: TimetableEntry) =>
 
 /** The regular papers of a semester in the order the screen lists them, each with the department's roll. */
 export function regularPapers(semester: number): AttendancePaperPlan[] {
-  return [...timetableOfSemester(semester)].sort(examOrder).map((e) => ({
-    qpCode: e.qpCode,
-    subject: e.subject,
-    kind: 'Regular' as const,
-    timetable: e,
-    students: sheet(expectedRoll(e.subject.branch, semester).map((l) => l.student), e.subject, semester),
-  }));
+  return timetableOfSemester(semester)
+    .filter((e) => !e.arrear) // the timetable's arrear lines are the arrear papers below, not regular ones
+    .sort(examOrder)
+    .map((e) => ({
+      qpCode: e.qpCode,
+      subject: e.subject,
+      kind: 'Regular' as const,
+      timetable: e,
+      students: sheet(expectedRoll(e.subject.branch, semester).map((l) => l.student), e.subject, semester),
+    }));
 }
 
 /** The arrear papers retaken in a cycle (marks plan), by Q.P. code, each with the students who carry it. */
@@ -73,7 +76,11 @@ export function arrearPapers(cycle: AttemptCycle): AttendancePaperPlan[] {
   return [...bySubject.entries()]
     .map(([code, students]) => {
       const subject = subjectByCode(code);
-      return { qpCode: qpCodeOf(subject), subject, kind: 'Arrear' as const, timetable: null, students: sheet(students, subject, cycle) };
+      // The published timetable dates every arrear paper: in a semester's cycle in the afternoon after the regular
+      // papers, in the supplementary exam on its own timetable.
+      const dated = typeof cycle === 'number' ? timetableOfSemester(cycle) : supplementaryTimetable();
+      const timetable = dated.find((e) => e.arrear && e.subject.code === code) ?? null;
+      return { qpCode: qpCodeOf(subject), subject, kind: 'Arrear' as const, timetable, students: sheet(students, subject, cycle) };
     })
     .sort((a, b) => a.qpCode.localeCompare(b.qpCode));
 }
