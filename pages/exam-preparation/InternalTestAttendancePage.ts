@@ -201,7 +201,9 @@ export class InternalTestAttendancePage extends BasePage {
     const lines = expectedTestAttendance(test, semesterNo);
     const result: Record<string, EnsureResult> = {};
     await this.openTest(semesterNo, test);
-    await expect(this.paperRows, `the ${test.code} papers come from its timetable (Internal Test Timetable)`).toHaveCount(lines.length);
+    // A database timetabled before 2026-12-21 also holds dated laboratory papers: the app now timetables theory only, so
+    // those rows cannot be removed from the screen. They are tolerated; every planned theory paper must be listed.
+    await expect(async () => expect(await this.paperRows.count(), `the ${test.code} papers come from its timetable (Internal Test Timetable)`).toBeGreaterThanOrEqual(lines.length)).toPass();
     for (const line of lines) {
       const key = `${test.code} ${line.entry.subject.code}`;
       const cells = this.paperRow(line.entry.subject.code).getByRole('cell');

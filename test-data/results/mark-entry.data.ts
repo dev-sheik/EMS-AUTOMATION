@@ -68,7 +68,7 @@ function lineOf(student: StudentData, subject: SubjectData, attempt: AttemptCycl
     registerNo: expectedRegisterNo(student),
     branch: student.branch,
     subject,
-    qpCode: qpCodeOf(subject),
+    qpCode: qpCodeOf(subject, attempt),
     kind,
     cia,
     val,

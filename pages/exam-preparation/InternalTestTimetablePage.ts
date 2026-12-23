@@ -191,14 +191,14 @@ export class InternalTestTimetablePage extends BasePage {
   }
 
   /**
-   * Whether the screen offers the semester's papers at all. The app looks subjects up by the CYCLE's year, but a batch's
-   * subjects are kept under the batch year, so from semester 3 on (cycle year 2023+) it says "No subjects are set up for
-   * semester N of YEAR for this batch." (app finding, reported to the owner; CLAUDE.md trap 12). Nothing can be
-   * timetabled then.
+   * Whether the screen offers the semester's papers at all. Until 2026-12-20 the app looked subjects up by the CYCLE's
+   * year, so from semester 3 on it offered none (trap 12). It now uses the batch year; this stays as a guard for an older
+   * app, which says "No subjects are set up for semester N of YEAR for this batch.", and for the new wording
+   * "No theory or theory cum practical subjects are set up for semester N of batch YEAR."
    */
   async papersOffered(semesterNo: number): Promise<boolean> {
     await this.openTest(semesterNo, TIMETABLED_TESTS[0] as InternalTestData);
-    return (await this.page.getByText(/^No subjects are set up for semester \d+ of \d+ for this batch/).count()) === 0;
+    return (await this.page.getByText(/^No (theory or theory cum practical )?subjects are set up for semester \d+ of (batch )?\d+/).count()) === 0;
   }
 
   /** Every internal test's timetable of a semester (CIA1, CIA2, MODEL); empty when the app offers no papers (see papersOffered). */

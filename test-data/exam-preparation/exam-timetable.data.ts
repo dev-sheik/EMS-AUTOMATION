@@ -77,7 +77,7 @@ export function timetableOf(branch: BranchCode, semester: number): TimetableEntr
   });
   for (const { subject, students } of arrearPapers(branch, semester)) {
     day = nextWorkingDay(day);
-    entries.push({ subject, qpCode: qpCodeOf(subject), examDate: day, session: 'AFTERNOON', written: subject.category === 'Theory', arrear: true, writers: students });
+    entries.push({ subject, qpCode: qpCodeOf(subject, semester), examDate: day, session: 'AFTERNOON', written: subject.category === 'Theory', arrear: true, writers: students });
   }
   return entries;
 }
@@ -99,11 +99,11 @@ export function supplementaryStartDate(): string {
 export function supplementaryTimetable(): TimetableEntry[] {
   const writers = new Map<string, number>();
   for (const a of arrearsWrittenIn('SUPPLEMENTARY')) writers.set(a.subjectCode, (writers.get(a.subjectCode) ?? 0) + 1);
-  const subjects = [...writers.keys()].map(subjectByCode).sort((a, b) => qpCodeOf(a).localeCompare(qpCodeOf(b)));
+  const subjects = [...writers.keys()].map(subjectByCode).sort((a, b) => qpCodeOf(a, 'SUPPLEMENTARY').localeCompare(qpCodeOf(b, 'SUPPLEMENTARY')));
   let day = supplementaryStartDate();
   return subjects.map((subject, i) => {
     if (i > 0) day = nextWorkingDay(day);
-    return { subject, qpCode: qpCodeOf(subject), examDate: day, session: 'FORENOON', written: subject.category === 'Theory', arrear: true, writers: writers.get(subject.code) as number };
+    return { subject, qpCode: qpCodeOf(subject, 'SUPPLEMENTARY'), examDate: day, session: 'FORENOON', written: subject.category === 'Theory', arrear: true, writers: writers.get(subject.code) as number };
   });
 }
 
@@ -117,7 +117,7 @@ export const shortDate = (date: string): string => date.split('-').reverse().joi
 export function expectedAbstract(semester: number): { date: string; session: SessionCode; papers: number; students: number }[] {
   const slots = new Map<string, { date: string; session: SessionCode; papers: number; students: number }>();
   for (const branch of ['CSE', 'ECE'] as const) {
-    for (const e of timetableOf(branch, semester)) {
+    for (const e of timetableOf(branch, semester).filter((x) => x.written)) {
       const key = `${e.examDate}${e.session}`;
       const slot = slots.get(key) ?? { date: e.examDate, session: e.session, papers: 0, students: 0 };
       slot.papers += 1;

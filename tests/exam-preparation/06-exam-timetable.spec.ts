@@ -22,10 +22,10 @@ import { readAllCellText } from '../../utils/excel';
  */
 const SEMESTER = 1;
 const cycle = cycleOfSemester(SEMESTER);
-const entries = timetableOfSemester(SEMESTER);
-const cse = timetableOf('CSE', SEMESTER);
-const written = entries.filter((e) => e.written);
-const others = entries.filter((e) => !e.written);
+// The screen lists written papers only (practicals and projects have their own schedule).
+const entries = timetableOfSemester(SEMESTER).filter((e) => e.written);
+const cse = timetableOf('CSE', SEMESTER).filter((e) => e.written);
+const written = entries;
 const students = (branch: 'CSE' | 'ECE') => expectedRoll(branch, SEMESTER).length;
 const [firstCse, secondCse] = cse as [TimetableEntry, TimetableEntry];
 const [cseName] = BATCH2022.branches.map((b) => b.name) as [string];
@@ -101,7 +101,6 @@ test.describe(`Exam Timetable (EP-07), batch ${BATCH_YEAR}, semester ${SEMESTER}
     await tt.scheduleAgainBox.check();
     await tt.generate();
     await expect(tt.notice).toContainText(`${written.length} subjects scheduled. Check them under "Clash check", then Save.`);
-    await expect(tt.notice).toContainText(`${others.length} practical or project papers were left out: they are not written examinations. Set their dates by hand if needed.`);
     await expect(tt.status).toHaveText('EDITING');
     await tt.cancelButton.click();
     await tt.openSemester(SEMESTER);

@@ -235,6 +235,7 @@ try {
   Write-Host "EMS app is up: $baseUrl (API $apiUrl)"
 
   # --- 3. Run the tests against it ----------------------------------------------------------------------------------
+  # This script always tests the local app, whatever TEST_ENV the .env holds (dev would ask for ADMIN_PASSWORD_DEV).
   $env:TEST_ENV = 'qa'
   $env:EMS_BASE_URL = $baseUrl
   $env:EMS_API_URL = $apiUrl

@@ -7,11 +7,16 @@ import { arrearPapersOf, expectedRoll, regularSubjects } from './nominal-roll.da
  * Question Paper Code Assignment (EP-04): every subject written in an exam cycle gets a question paper (Q.P.) code, the
  * code printed on the question paper and used from then on (setters, timetable, dummy numbers, marks).
  *
- * In the app a Q.P. code belongs to one subject code, and the app keeps it for that subject code's later exams, so a
- * subject that comes back as an arrear already carries it. Our subject codes differ per branch (CS1002 and EC1002 are
- * different subjects), so every subject has its own Q.P. code: "QP" + the subject code.
+ * A Q.P. code belongs to ONE exam cycle (dev change 2026-12-21): the app no longer carries a code over to a later exam,
+ * and refuses a code already used in another cycle, so a subject that comes back as an arrear needs a new code. Our
+ * subject codes differ per branch (CS1002 and EC1002 are different subjects), so the code is "QP" + the subject code for
+ * the semester the subject belongs to, "QP<code>A<n>" when it is written as an arrear in semester n's exam, and
+ * "QP<code>S" in the supplementary exam.
  */
-export const qpCodeOf = (subject: Pick<SubjectData, 'code'>): string => `QP${subject.code}`;
+export const qpCodeOf = (subject: Pick<SubjectData, 'code' | 'semester'>, exam?: number | 'SUPPLEMENTARY'): string => {
+  if (exam === undefined || exam === subject.semester) return `QP${subject.code}`;
+  return exam === 'SUPPLEMENTARY' ? `QP${subject.code}S` : `QP${subject.code}A${exam}`;
+};
 
 /** One line of the screen: a subject as one batch of one department writes it. */
 export interface QpLine {
@@ -58,7 +63,7 @@ export function expectedQpLines(semester: number): QpLine[] {
         course: BRANCH_CODE[branch],
         batchYear: BATCH2022.year,
         units: `${writing} / ${writing}`,
-        qpCode: qpCodeOf(subject),
+        qpCode: qpCodeOf(subject, semester),
         arrear: true,
       })),
     ];

@@ -148,8 +148,7 @@ export class ExamTimetablePage extends BasePage {
     const cells = this.rowOf(e.subject.code).getByRole('cell');
     await expect(cells.nth(1)).toHaveText(String(e.subject.semester));
     await expect(cells.nth(2)).toHaveText(e.subject.code);
-    // Papers that are not written examinations carry a "Practical" tag after the name.
-    await expect(cells.nth(3)).toHaveText(new RegExp(`^${escape(e.subject.name)}${e.written ? '' : '\\s*Practical'}$`));
+    await expect(cells.nth(3)).toHaveText(new RegExp(`^${escape(e.subject.name)}$`));
     await expect(cells.nth(4)).toHaveText(String(e.writers));
     await expect(this.qpBox(e.subject.code)).toHaveValue(e.qpCode);
     await expect(this.dateBox(e.subject.code)).toHaveValue(e.examDate);
@@ -211,7 +210,9 @@ export class ExamTimetablePage extends BasePage {
    * and checked again after a fresh visit.
    */
   async ensureSemester(semesterNo: number): Promise<Record<string, EnsureResult>> {
-    const entries = timetableOfSemester(semesterNo);
+    // Since the dev change of 2026-12-21 the screen lists written (theory) papers only; practicals and projects have
+    // their own schedule and no row here.
+    const entries = timetableOfSemester(semesterNo).filter((e) => e.written);
     const start = examStartDate(semesterNo);
     const result: Record<string, EnsureResult> = {};
     await this.openSemester(semesterNo);
@@ -259,9 +260,9 @@ export class ExamTimetablePage extends BasePage {
   }
 
   /**
-   * The supplementary exam's timetable: its arrear papers only (the batch writes no regular paper in it). A registered
-   * arrear keeps the Q.P. code its subject was given before (the app carries it over by itself), so only the date and
-   * session are set here. No department start dates: they belong to an end-semester exam's own papers.
+   * The supplementary exam's timetable: its arrear papers only (the batch writes no regular paper in it). Since the dev
+   * change of 2026-12-21 a Q.P. code belongs to one exam cycle and is not carried over, so each paper gets its new code
+   * here first (the date and session boxes stay disabled until it is typed), then its date and session. No department start dates: they belong to an end-semester exam's own papers.
    */
   async ensureSupplementary(): Promise<Record<string, EnsureResult>> {
     const entries = supplementaryTimetable();
@@ -271,7 +272,8 @@ export class ExamTimetablePage extends BasePage {
     await expect(this.panelRows(this.arrearPanel), `the arrear papers of ${SUPPLEMENTARY_CYCLE.name} (nominal roll)`).toHaveCount(entries.length);
     for (const e of entries) {
       const code = e.subject.code;
-      await expect(this.qpBox(code), `${code} keeps the Q.P. code it was given in semester ${e.subject.semester}`).toHaveValue(e.qpCode);
+      if ((await this.qpBox(code).inputValue()) === '') await this.qpBox(code).fill(e.qpCode);
+      await expect(this.qpBox(code), `Q.P. code of ${code}`).toHaveValue(e.qpCode);
       const date = await this.dateBox(code).inputValue();
       const session = await this.sessionSelect(code).inputValue();
       if (date === '' && session === '') {

@@ -72,11 +72,12 @@ export interface TestPaperEntry {
 }
 
 /**
- * The papers of a branch in an internal test: every subject of its semester (electives too: the app lists the whole
- * semester and needs no nominal roll; only internships are left out, and the data set has none), in serial order.
+ * The papers of a branch in an internal test: the theory subjects of its semester (electives too: the app lists the whole
+ * semester and needs no nominal roll). Since the dev change of 2026-12-21 the app timetables only theory and theory-cum-
+ * practical subjects (laboratories, projects and internships have no written internal test), in serial order.
  */
 export const testPapers = (branch: BranchCode, semester: number): SubjectData[] =>
-  [...subjectsOfSemester(branch, semester)].sort((a, b) => a.serial - b.serial || a.code.localeCompare(b.code));
+  [...subjectsOfSemester(branch, semester)].filter((s) => s.category === 'Theory').sort((a, b) => a.serial - b.serial || a.code.localeCompare(b.code));
 
 /**
  * When a test starts: tests are three weeks apart and the last one ends before the end-semester exam, so test i of N

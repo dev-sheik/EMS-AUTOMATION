@@ -50,7 +50,8 @@ const sheet = (students: StudentData[], subject: SubjectData, cycle: AttemptCycl
 
 /** The app's exam order: date, then session (forenoon first), then Q.P. code. */
 const examOrder = (a: TimetableEntry, b: TimetableEntry) =>
-  a.examDate.localeCompare(b.examDate) || (a.session === b.session ? 0 : a.session === 'FORENOON' ? -1 : 1) || a.qpCode.localeCompare(b.qpCode);
+  Number(!a.written) - Number(!b.written) || // practicals and projects are undated now: the app lists undated papers last
+  (a.written ? a.examDate.localeCompare(b.examDate) : 0) || (a.session === b.session ? 0 : a.session === 'FORENOON' ? -1 : 1) || a.qpCode.localeCompare(b.qpCode);
 
 /** The regular papers of a semester in the order the screen lists them, each with the department's roll. */
 export function regularPapers(semester: number): AttendancePaperPlan[] {
@@ -61,7 +62,8 @@ export function regularPapers(semester: number): AttendancePaperPlan[] {
       qpCode: e.qpCode,
       subject: e.subject,
       kind: 'Regular' as const,
-      timetable: e,
+      // Practicals and projects are no longer dated on the timetable (app change 2026-12-21), so their line has no date.
+      timetable: e.written ? e : null,
       students: sheet(expectedRoll(e.subject.branch, semester).map((l) => l.student), e.subject, semester),
     }));
 }
@@ -79,8 +81,9 @@ export function arrearPapers(cycle: AttemptCycle): AttendancePaperPlan[] {
       // The published timetable dates every arrear paper: in a semester's cycle in the afternoon after the regular
       // papers, in the supplementary exam on its own timetable.
       const dated = typeof cycle === 'number' ? timetableOfSemester(cycle) : supplementaryTimetable();
-      const timetable = dated.find((e) => e.arrear && e.subject.code === code) ?? null;
-      return { qpCode: qpCodeOf(subject), subject, kind: 'Arrear' as const, timetable, students: sheet(students, subject, cycle) };
+      const entry = dated.find((e) => e.arrear && e.subject.code === code);
+      const timetable = entry?.written ? entry : null;
+      return { qpCode: qpCodeOf(subject, cycle), subject, kind: 'Arrear' as const, timetable, students: sheet(students, subject, cycle) };
     })
     .sort((a, b) => a.qpCode.localeCompare(b.qpCode));
 }

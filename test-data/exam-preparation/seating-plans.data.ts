@@ -17,12 +17,12 @@ import { expectedRoll } from './nominal-roll.data';
  * Schedules), so they get no seating plan. The expected seats are worked out below with the app's own rules
  * (generateSeating in packages/shared/src/seating.ts).
  */
-export type SeatingPatternCode = 'FIT' | 'AB_AB' | 'AB_BA' | 'AA_BB';
+export type SeatingPatternCode = 'FIT' | 'AB_AB' | 'BA_BA' | 'AA_BB';
 export type SeatingArrangementCode = 'NONE' | 'BRANCH' | 'SECTION' | 'GENDER';
 export type HallFillOrderCode = 'AS_SELECTED' | 'NAME' | 'CAPACITY';
 
 /** The labels the screen shows beside the pattern and seed tick boxes, and in the Hall order list. */
-export const PATTERN_LABEL: Record<SeatingPatternCode, string> = { FIT: 'FIT', AB_AB: 'A,B → A,B', AB_BA: 'A,B → B,A', AA_BB: 'A,A → B,B' };
+export const PATTERN_LABEL: Record<SeatingPatternCode, string> = { FIT: 'FIT', AB_AB: 'A,B → A,B', BA_BA: 'B,A → B,A', AA_BB: 'A,A → B,B' };
 export const ARRANGEMENT_LABEL: Record<SeatingArrangementCode, string> = { NONE: 'None', BRANCH: 'Branch', SECTION: 'Section', GENDER: 'Gender' };
 export const HALL_ORDER_LABEL: Record<HallFillOrderCode, string> = { AS_SELECTED: 'As selected', NAME: 'By name', CAPACITY: 'By capacity' };
 
@@ -203,7 +203,7 @@ export function expectedSeating(
       const position = cursor.seat % 2;
       if (!first && position === 0) bench += 1;
       first = false;
-      const wantsA = plan.pattern === 'AB_AB' ? position === 0 : plan.pattern === 'AB_BA' ? (bench % 2 === 0) === (position === 0) : bench % 2 === 0;
+      const wantsA = plan.pattern === 'AB_AB' ? position === 0 : plan.pattern === 'BA_BA' ? position === 1 : bench % 2 === 0;
       const queue = wantsA ? a : b;
       if (queue.length === 0) {
         cursor.seat += 1;
