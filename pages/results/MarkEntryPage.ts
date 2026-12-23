@@ -1,8 +1,8 @@
-import { Download, Locator, Page, expect, test } from '@playwright/test';
+import { Locator, Page, expect } from '@playwright/test';
 import { BATCH2022, BranchCode, ExamCycleData, cycleOfSemester } from '../../test-data';
 import { AttemptCycle } from '../../test-data/results/marks-plan.data';
-import { MARK_ENTRY_TEXT, MARK_TABLE_HEADINGS, MarkLine, branchNameOf, markLinesOf, markSheetFileName, markSummary, majorOf } from '../../test-data/results/mark-entry.data';
-import { readMarkSheet, writeMarkSheet } from '../../utils/markSheet';
+import { MARK_TABLE_HEADINGS, MarkLine, branchNameOf, markLinesOf, markSummary, majorOf, valuedOutOf } from '../../test-data/results/mark-entry.data';
+import { onceConfirm } from '../../utils/confirm';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
 
@@ -14,9 +14,10 @@ const codeCell = (l: Pick<MarkLine, 'subject' | 'kind'>) => `${l.subject.code}${
 const fixed2 = (n: number) => n.toFixed(2);
 
 /**
- * Mark Entry (RS-04, consolidated): the marks of an exam cycle for one batch and major. Marks come in through an Excel
- * upload only: Export the sheet (students, papers, dummy numbers and maxima filled in), fill CIA / OEX / VAL, Upload.
- * The upload is checked first and saved only when every row is correct.
+ * Final Mark Review (RS-04, consolidated; was Mark Entry before app main 5d09268): the marks of an exam cycle for one
+ * batch and major, as on the mark sheet, for the Controller of Examinations to check. Nothing is entered here: CIA comes
+ * from Internal Marks Processing, VAL from Theory Mark Entry (by dummy number) and Practical Mark Entry (by register
+ * number). Update finalizes the results shown; only finalized results go on to Moderation and Individual Mark Entry.
  */
 export class MarkEntryPage extends BasePage {
   readonly path = '/results/mark-entry';
@@ -27,30 +28,26 @@ export class MarkEntryPage extends BasePage {
   readonly majorSelect: Locator;
   readonly qpSelect: Locator;
   readonly exportButton: Locator;
-  readonly uploadButton: Locator;
   readonly table: Locator;
   /** "N papers · P pass · R RA · A absent · K without marks. Export the sheet, ..." */
   readonly summary: Locator;
   /** "Some columns are empty because their data is not in yet:" and its lines. */
   readonly missingNotice: Locator;
   readonly alert: Locator;
-  readonly dialog: Locator;
 
   constructor(page: Page) {
     super(page);
-    this.region = page.getByRole('region', { name: 'Mark entry' });
+    this.region = page.getByRole('region', { name: 'Final mark review' });
     // Each filter is a <select> inside its own label, so the label's words start the accessible name.
     this.yearSelect = this.region.getByRole('combobox', { name: /^For the exam's held/ });
     this.batchSelect = this.region.getByRole('combobox', { name: /^Batch/ });
     this.majorSelect = this.region.getByRole('combobox', { name: /^Major/ });
     this.qpSelect = this.region.getByRole('combobox', { name: /^QP\. Code/ });
     this.exportButton = this.region.getByRole('button', { name: 'Export', exact: true });
-    this.uploadButton = this.region.getByRole('button', { name: 'Upload', exact: true });
     this.table = this.region.getByRole('table');
     this.summary = this.region.getByText(/^\d+ papers · /);
     this.missingNotice = this.region.getByRole('status').filter({ hasText: 'Some columns are empty because their data is not in yet:' });
     this.alert = this.region.getByRole('alert');
-    this.dialog = page.locator('dialog[open]');
   }
 
   /* ---------- navigation and filters ---------- */
@@ -124,7 +121,7 @@ export class MarkEntryPage extends BasePage {
 
   /** Is the cycle's result published (marks can no longer be uploaded)? */
   async isPublished(): Promise<boolean> {
-    return this.alert.filter({ hasText: MARK_ENTRY_TEXT.published }).isVisible();
+    return this.alert.filter({ hasText: 'The results of this exam cycle are published' }).isVisible();
   }
 
   /** The papers that still wait for a dummy number (absentees need none). */
@@ -143,7 +140,7 @@ export class MarkEntryPage extends BasePage {
     }, `identity of ${l.registerNo} ${s.code}`).toEqual({
       'S.No': String(serial), 'Register Number': l.registerNo, Batch: String(BATCH2022.year), Major: majorOf(l.branch), 'Q.P.Code': l.qpCode,
       'Sub.Code': codeCell(l), 'CR.': fixed2(s.credits), 'CIA Max': String(s.internalMax), 'CIA Min': String(s.internalMin), 'ESE Max': String(s.externalMax),
-      'ESE Min': String(s.externalMin), 'OEX Max': '0', 'VAL Max': String(s.externalMax), 'CON Max': String(s.externalMax), 'TOT Max': String(s.totalMax),
+      'ESE Min': String(s.externalMin), 'OEX Max': '0', 'VAL Max': String(valuedOutOf(s)), 'CON Max': String(valuedOutOf(s)), 'TOT Max': String(s.totalMax),
       'TOT Min': String(s.totalMin), SEM: String(s.semester),
     });
   }
@@ -153,8 +150,11 @@ export class MarkEntryPage extends BasePage {
    * Individual Mark Entry replaces the valuation); the results must agree either way. No moderation is expected.
    */
   expectMarks(row: MarkRow, l: MarkLine, valuation = true): void {
-    const absent = l.val === 'AB';
-    const val = absent ? 'AB' : String(l.val);
+    const absent = l.valMark === 'AB';
+    // VAL is the script total out of 100 (Theory / Practical Mark Entry). A cycle whose marks came through the old Mark
+    // Entry upload (before app main 5d09268) holds the ESE mark itself as VAL; ESE, total and result agree either way.
+    const legacy = !absent && row['VAL Mark'] === String(l.val) && row['VAL Mark'] !== String(l.valMark);
+    const val = absent ? 'AB' : legacy ? String(l.val) : String(l.valMark);
     const cleared = !valuation && !absent && row['VAL Mark'] === '';
     expect({
       'CIA Mark': row['CIA Mark'],
@@ -178,77 +178,39 @@ export class MarkEntryPage extends BasePage {
       const row = rows[i] as MarkRow;
       this.expectIdentity(row, l, i + 1);
       this.expectMarks(row, l);
+      expect(row.Final, `${l.registerNo} ${l.subject.code} must be finalized`).toBe('✓');
     }
     await expect(this.summary).toContainText(markSummary(lines));
     await expect(this.missingNotice).toHaveCount(0);
   }
 
-  /* ---------- export and upload ---------- */
+  /* ---------- finalizing ---------- */
 
-  async exportFile(): Promise<Download> {
-    const download = this.page.waitForEvent('download');
-    await this.exportButton.click();
-    return download;
+  get updateButton(): Locator {
+    return this.region.getByRole('button', { name: /^(Update|Updating…)$/ });
   }
 
-  /** Exports the sheet on screen and saves it as `file`. */
-  async exportTo(file: string): Promise<string> {
-    const download = await this.exportFile();
-    await download.saveAs(file);
-    return file;
-  }
-
-  async openUpload(): Promise<void> {
-    await this.uploadButton.click();
-    await expect(this.dialog.getByText(MARK_ENTRY_TEXT.uploadTitle, { exact: true })).toBeVisible();
-  }
-
-  /** Chooses the file in the open upload dialog and waits for the check (a dry run that saves nothing). */
-  async chooseFile(file: string): Promise<void> {
-    const checked = this.page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/mark-entry/import') && r.url().includes('dryRun=true'));
-    await this.dialog.getByLabel('Excel file').setInputFiles(file);
-    await checked;
-    await expect(this.dialog.getByText('Checking the file…')).toHaveCount(0);
-  }
-
-  get dialogStatus(): Locator {
-    return this.dialog.getByRole('status');
-  }
-
-  /** The check's row-by-row table in the dialog: Row, Register Number, Paper, Goes to, Problems / notes. */
-  get checkRows(): Locator {
-    return this.dialog.getByRole('table').getByRole('row').filter({ has: this.page.getByRole('cell') });
-  }
-
-  async closeUpload(): Promise<void> {
-    await this.dialog.getByRole('button', { name: /^(Cancel|Close)$/ }).last().click();
-    await expect(this.dialog).toHaveCount(0);
-  }
-
-  /** Uploads a sheet whose every row is correct: checked, imported, and the dialog closed. */
-  async upload(file: string, rows: number): Promise<void> {
-    await this.openUpload();
-    await this.chooseFile(file);
-    await expect(this.dialogStatus).toHaveText(`All ${rows} rows are correct and ready to import.`);
-    const saved = this.page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/mark-entry/import') && r.url().includes('dryRun=false'));
-    await this.dialog.getByRole('button', { name: `Import ${rows} ${MARK_ENTRY_TEXT.noun}`, exact: true }).click();
-    expect((await saved).ok(), 'the mark sheet must be saved').toBe(true);
-    await expect(this.dialogStatus).toHaveText(`Imported ${rows} ${MARK_ENTRY_TEXT.noun}.`);
-    await this.closeUpload();
-  }
-
-  /** The plan's CIA and VAL marks for the lines of an exported sheet (OEX stays empty: no online exam). */
-  static planCells(l: MarkLine): { 'CIA Mark': number; 'VAL Mark': number | string; 'OEX Mark': null } {
-    return { 'CIA Mark': l.cia, 'VAL Mark': l.val, 'OEX Mark': null };
+  /**
+   * Finalizes the results shown (Update): only then do Moderation and Individual Mark Entry use them. The app asks
+   * "Finalize N results shown? …" first.
+   */
+  async finalize(count: number): Promise<void> {
+    onceConfirm(this.page, (d) => {
+      expect(d.message()).toContain(`Finalize ${count} result${count === 1 ? '' : 's'} shown?`);
+      return d.accept();
+    });
+    const done = this.page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/mark-entry/finalize'));
+    await this.updateButton.click();
+    const response = await done;
+    if (!response.ok()) throw new Error(`Finalizing was refused: ${await response.text()}`);
   }
 
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
 
   /**
-   * The marks of one branch in one cycle. Papers whose marks are in are only checked against the plan (a different mark
-   * fails: it is never overwritten). Papers still without marks, or whose valuation mark was cleared by Individual Mark
-   * Entry, are filled from the plan into the sheet Export gives (with its dummy numbers), uploaded, and every paper is
-   * checked again after a fresh visit.
+   * The consolidated marks of one branch in one cycle. Nothing is entered here: internal marks come from Internal Marks
+   * Processing, end-semester marks from Theory and Practical Mark Entry (ensured before this). Every paper is checked
+   * against the plan (a different mark fails); results not yet finalized are finalized with Update and checked again.
    */
   async ensureBranch(attempt: AttemptCycle, cycle: ExamCycleData, branch: BranchCode): Promise<EnsureResult> {
     const lines = markLinesOf(branch, attempt);
@@ -257,30 +219,16 @@ export class MarkEntryPage extends BasePage {
     if (lines.length === 0) return 'verified';
 
     const rows = await this.readRows();
-    const todo = new Set<string>();
+    let pending = 0;
     for (const [i, l] of lines.entries()) {
       const row = rows[i] as MarkRow;
       this.expectIdentity(row, l, i + 1);
-      if (row['RES.'] === '') {
-        todo.add(`${l.registerNo} ${l.subject.code}`);
-        expect(row['Dummy Number'] !== '' || l.val === 'AB', `${l.registerNo} ${l.qpCode} needs its dummy number first (Dummy Numbering)`).toBe(true);
-        continue;
-      }
       this.expectMarks(row, l, false);
-      if (row['VAL Mark'] === '' && l.val !== 'AB') todo.add(`${l.registerNo} ${l.subject.code}`);
+      if (row.Final !== '✓') pending += 1;
     }
-    if (todo.size === 0) return 'verified';
-    expect(await this.isPublished(), `${cycle.name} is published, so its missing marks cannot be uploaded`).toBe(false);
-
-    const exported = await this.exportTo(test.info().outputPath(markSheetFileName(branch)));
-    const exportedLines = await readMarkSheet(exported);
-    expect(exportedLines.map((x) => `${x['Register Number']} ${x['Sub.Code']}`)).toEqual(lines.map((l) => `${l.registerNo} ${l.subject.code}`));
-    const byKey = new Map(lines.map((l) => [`${l.registerNo} ${l.subject.code}`, l]));
-    const file = await writeMarkSheet(exported, `marks-${cycle.year}-${cycle.semester}-${cycle.term.replace(/ /g, '')}-${branch}.xlsx`, (x) => {
-      const key = `${x['Register Number']} ${x['Sub.Code']}`;
-      return todo.has(key) ? MarkEntryPage.planCells(byKey.get(key) as MarkLine) : 'drop';
-    });
-    await this.upload(file, todo.size);
+    if (pending === 0) return 'verified';
+    expect(await this.isPublished(), `${cycle.name} is published, so its results cannot be finalized`).toBe(false);
+    await this.finalize(pending);
 
     await this.openSheet(cycle, branch);
     await this.expectSheet(lines);

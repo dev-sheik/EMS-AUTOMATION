@@ -177,6 +177,13 @@ Coding style: comments explain *why* in plain words; descriptive test titles wri
 12. **(Fixed in the app 2026-12-21)** Internal Test Timetable used to look subjects up by the cycle's year, so semester 3 on had no papers. It now uses the batch year and lists only Theory subjects (no labs, projects or internships): `testPapers` filters to Theory and `papersOffered` is only a guard now. Semesters 3-8 internal tests have not been run against it yet.
 13. **Q.P. codes belong to one exam cycle (app change 2026-12-21).** Nothing carries over and a code used in another cycle is refused, so an arrear needs a NEW code: `qpCodeOf(subject, exam?)` gives `QP<code>` for the subject's own semester, `QP<code>A<n>` as an arrear in semester n's exam and `QP<code>S` in the supplementary exam. A date/session needs a code first (boxes stay disabled), so `ExamTimetablePage.ensureSupplementary` types the code first. Seating pattern `AB_BA` is now `BA_BA` ("B,A → B,A"); seating has a Shuffle option (not automated yet). Saved subjects have a locked code ("Change code" button), Programmes delete/remove messages were reworded.
 
+14. **App main 5d09268 changed the exam process** (2026-12-23):
+    - Internal tests and the Exam Timetable take **written papers only** (Theory, Theory-cum-practical). Labs and projects keep a Q.P. code and still appear in End Semester Attendance and Dummy Numbering, but **undated, listed after the written papers**.
+    - **Mark Entry was split**: Theory Mark Entry by dummy number (`TheoryMarkEntryPage`, question-wise against the Q.P. template; our papers use the app's default 100-mark standard template), Practical Mark Entry by register number (`PracticalMarkEntryPage`), and Final Mark Review (`MarkEntryPage`, region "Final mark review": verify, then **Update** finalizes). VAL is now out of 100 and converted to the ESE maximum (`valuationMarkOf` in `mark-entry.data`). Data: `test-data/results/external-marks.data.ts`.
+    - A DB that ran the old app keeps leftovers the new UI cannot remove: lab rows in the internal test timetable/attendance, and lab exam dates. On the scratch DB they were removed by targeted SQL (2026-12-23). Cycles published on the old app are read-only on the new entry screens and hold VAL on the ESE scale; the page objects accept both.
+    - Exam application forms' list panel is now named "Exam application forms » Students".
+    - Not handled yet: an absentee has no dummy number, so how the new screens record AB for a theory paper (first planned absence: semester 2) is still to be worked out; the supplementary steps still call the old mark entry flow.
+
 ## 8. Module status (update this table when a module is finished)
 
 Setup (`tests/setup`):
@@ -195,17 +202,51 @@ Setup (`tests/setup`):
 | 10 | Holidays | done (18) |
 | 11 | Institution Settings | done (15) |
 | 12 | Exam Settings | done (22) |
-| 13 | Result Publication | **next** (stub) |
-| 14 | Internal Test Settings | stub |
-| 15 | User Privileges | stub |
+| 13 | Result Publication | done (6) |
+| 14 | Internal Test Settings | done (9) |
+| 15 | User Privileges | done (11) |
 
-Exam Preparation (14 modules), Results (4) and Reports (1) are stubs (`test.fixme`). Login smoke tests (`tests/smoke`, `tests/ui/login`) pass.
+Exam Preparation (`tests/exam-preparation`):
+
+| # | Module | Status |
+| --- | --- | --- |
+| 01 | Nominal Roll | done (10) |
+| 02 | Exam Application Forms | done (6) |
+| 03 | Question Paper Code Assignment | done (8) |
+| 04 | Question Paper Setting / Receipts | done (13) |
+| 05 | Examiner Appointments | full flow only (page object + ensure; own spec is a stub) |
+| 06 | Exam Timetable | done (12) |
+| 07 | Internal Test Timetable | done (11) |
+| 08 | Seating Plans & Reports | full flow only (page object built; own spec is a stub) |
+| 09 | Practical Exam Schedules | **not covered** (stub page object and spec) |
+| 10 | Duty Allotments & Claims | **not covered** (stub page object and spec) |
+| 11 | Internal Test Attendance | full flow only (own spec is a stub) |
+| 12 | End Semester Attendance | done (8) |
+| 13 | Dummy Numbering | done (9) |
+| 14 | Internal Marks Processing | full flow only (own spec is a stub) |
+
+Results (`tests/results`):
+
+| # | Module | Status |
+| --- | --- | --- |
+| 01 | Mark Entry (now Final Mark Review + Theory / Practical Mark Entry) | full flow only (rebuilt 2026-12-23; own spec is a stub) |
+| 02 | Moderation | full flow only (own spec is a stub) |
+| 03 | Individual Mark Entry | full flow only (own spec is a stub) |
+| 04 | Consolidated Grade Sheet | done (7) |
+
+Reports (`tests/reports`):
+
+| # | Module | Status |
+| --- | --- | --- |
+| 01 | Student Strength Abstract | done (5) |
+
+**Coverage (2026-12-23): 32 of the 34 menu modules.** 25 have their own spec (about 260 tests as written; the counts for Setup 01–12 are from real runs, which include tests generated in loops, the rest are tests written in the file). 7 are exercised only through the full flow ("full flow only": their own spec, with refusals and add/edit/delete, is still to be written). Practical Exam Schedules and Duty Allotments & Claims are not covered. Login smoke tests (`tests/smoke`, `tests/ui/login`) pass.
 
 Full flow (`tests/full-flow/full-flow.spec.ts`): runs the whole Setup chain, then semesters 1–8 from `semesterSteps(n)` in `utils/flow/conductSemester.ts` (make the semester's cycle current → that semester's events, e.g. the semester-7 moves → its exam process, with the Student Strength Abstract report checked after each roll), then the end of the batch's life:
 - after semester 8's results: every consolidated grade sheet as the results stand (Divya Lakshmi still has CS7002, so she is warned and cannot be printed);
 - **supplementary exam** (`supplementarySteps()`, SUPPLEMENTARY JUN/JUL 2026): add the cycle and make it current → arrears-only nominal roll (`NominalRollPage.ensureSupplementary`) → date the arrear paper (`ExamTimetablePage.ensureSupplementary`, Q.P. code carries over by itself) → attendance → dummy numbers → mark entry → individual mark entry → publish (20 Aug 2026). Left out on purpose: Q.P. setting/examiner appointments (done for the paper's first exam), seating (one candidate), moderation (the app never moderates an arrear), internal tests (screens offer end-semester cycles only);
 - **graduation** (`graduationSteps()`): every grade sheet complete, CGPA and classification, Print enabled (never clicked).
-`AUTOMATED_THROUGH_SEMESTER` is 8; anything past it is `fixme` so the batch never moves past a semester it has not sat. Not yet run end to end against a live app (added 2026-12-18).
+`AUTOMATED_THROUGH_SEMESTER` is 8; anything past it is `fixme` so the batch never moves past a semester it has not sat. Run status: setup and semesters 1–2 passed on 2026-12-17 against the app at 658c25b. After pulling the app to `main` 5d09268 (2026-12-23: new Q.P. codes per cycle, timetable by day order, reworked mark entry) setup and semester 1 pass again (2026-12-23, 2.2 min headless, no slowMo). Mark entry was rebuilt for the new screens (see trap 13); on the scratch DB semesters 1–2 were published on the old app, so the new entry screens have only been run read-only there: their entry path first runs in semester 3 or on a fresh DB. Semesters 3–8, the supplementary exam and graduation have not been run against a live app yet.
 
 Not covered yet, to pick up later: Holidays "Print list" (it opens the browser print dialog, which blocks a headed run); hiding contact/bank details from READ-only users (needs a second login), photo upload on Students, signature uploads on Institution Settings.
 

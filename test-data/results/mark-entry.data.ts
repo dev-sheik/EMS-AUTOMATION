@@ -38,14 +38,36 @@ export interface MarkLine {
   kind: 'REGULAR' | 'ARREAR';
   /** CIA Mark, out of internalMax. */
   cia: number;
-  /** VAL Mark, out of externalMax, or AB. */
+  /** The ESE mark the plan gives (out of externalMax), or AB. */
   val: number | 'AB';
+  /** VAL Mark as entered and shown: the script's total out of valuedOutOf (100), converted to `val` by the app; or AB. */
+  valMark: number | 'AB';
   /** ESE Mark (= VAL here) and TOT Mark; null when absent. */
   ese: number | null;
   total: number | null;
   result: SheetResult;
   grade: string;
   gradePoint: number;
+}
+
+/** What a paper is valued out of: the app's default, 100, unless the ESE maximum is larger (defaultValuationMax). */
+export const VALUATION_MAX = 100;
+export const valuedOutOf = (subject: Pick<SubjectData, 'externalMax'>): number => Math.max(VALUATION_MAX, subject.externalMax);
+
+/** VAL converted to the ESE maximum as the app does it (convertToEse: rounded half up). */
+export const toEse = (val: number, subject: Pick<SubjectData, 'externalMax'>): number => {
+  const max = valuedOutOf(subject);
+  return max === subject.externalMax ? val : Math.floor((val * subject.externalMax) / max + 0.5 + 1e-9);
+};
+
+/**
+ * The VAL mark (out of 100) that converts back to the plan's ESE mark (out of the subject's externalMax): the nearest
+ * whole mark, which is always within 0.3 of the plan's mark once converted, so it rounds back to it exactly.
+ */
+export function valuationMarkOf(ese: number, subject: Pick<SubjectData, 'externalMax' | 'code'>): number {
+  const val = Math.round((ese * valuedOutOf(subject)) / subject.externalMax);
+  if (toEse(val, subject) !== ese) throw new Error(`No VAL mark of ${subject.code} converts to ${ese}`);
+  return val;
 }
 
 /** Total, result, grade and grade point as the app works them out (computeResult in @ems/shared). */
@@ -72,6 +94,7 @@ function lineOf(student: StudentData, subject: SubjectData, attempt: AttemptCycl
     kind,
     cia,
     val,
+    valMark: val === 'AB' ? 'AB' : valuationMarkOf(val, subject),
     ...outcomeOf(subject, cia, val),
   };
 }
@@ -98,10 +121,10 @@ export function markLinesOf(branch: BranchCode, attempt: AttemptCycle): MarkLine
 /** Both branches' papers of a cycle. */
 export const markLinesOfCycle = (attempt: AttemptCycle): MarkLine[] => (['CSE', 'ECE'] as const).flatMap((b) => markLinesOf(b, attempt));
 
-/** The line above the sheet: "N papers · P pass · R RA · A absent · 0 without marks." */
+/** The line above Final Mark Review once every result is in and finalized: "N papers · P pass · R RA · A absent · 0 without marks · N finalized." */
 export function markSummary(lines: MarkLine[]): string {
   const count = (r: SheetResult) => lines.filter((l) => l.result === r).length;
-  return `${lines.length} papers · ${count('PASS')} pass · ${count('RA')} RA · ${count('AB')} absent · 0 without marks.`;
+  return `${lines.length} papers · ${count('PASS')} pass · ${count('RA')} RA · ${count('AB')} absent · 0 without marks · ${lines.length} finalized.`;
 }
 
 /** The Major column of the sheet: the branch code. */
@@ -121,8 +144,8 @@ export const MARK_SHEET_HEADINGS = [
 ] as const;
 export type MarkSheetHeading = (typeof MARK_SHEET_HEADINGS)[number];
 
-/** The headings of the screen's table (the sheet without Student Name). */
-export const MARK_TABLE_HEADINGS = MARK_SHEET_HEADINGS.filter((h) => h !== 'Student Name');
+/** The headings of Final Mark Review's table: the sheet without Student Name, then Final (✓ once finalized). */
+export const MARK_TABLE_HEADINGS = [...MARK_SHEET_HEADINGS.filter((h) => h !== 'Student Name'), 'Final'] as const;
 
 /** The app's wording on the Mark Entry screen and in its upload check. */
 export const MARK_ENTRY_TEXT = {

@@ -1,0 +1,169 @@
+import { dummyNumberOf } from '../exam-preparation/dummy-numbering.data';
+import { appointmentsOfSemester } from '../exam-preparation/examiner-appointments.data';
+import { BranchCode } from '../setup/programmes-branches.data';
+import { StaffData, staffByCode } from '../setup/staff.data';
+import { SubjectData } from '../setup/subjects.data';
+import { MarkLine, markLinesOf } from './mark-entry.data';
+
+export { VALUATION_MAX, toEse, valuationMarkOf, valuedOutOf } from './mark-entry.data';
+
+/**
+ * End-semester (external) mark entry, as on the valuation camp's screens (app main 5d09268):
+ *  - Theory Mark Entry (RS-05): the written papers, by dummy number, question by question against the paper's
+ *    Question Paper Template. Our papers are valued out of 100 (the app's default for an ESE maximum below 100), so the
+ *    app's standard template applies without anyone saving one: Part A, 10 compulsory questions of 2 marks; Part B, 5
+ *    either / or questions of 16 marks (A or B). The total of a script is the VAL mark, converted to the ESE maximum.
+ *  - Practical Mark Entry (RS-06): the laboratories and project work, by register number, one total per student
+ *    (also valued out of 100 and converted).
+ * Each sheet is saved and uploaded in one go: uploading writes the end-semester marks and locks the sheet.
+ * Final Mark Review (RS-04) then shows the consolidated sheet; its Update finalizes the results.
+ */
+
+/** One question part of the standard template: the label the sheet shows ("7", "11-A (i)") and its maximum. */
+export interface TemplateItem {
+  label: string;
+  max: number;
+}
+
+/** The standard template in paper order: 1–10 (2 marks), then 11-A … 15-A and their B choices (16 marks). */
+export const STANDARD_TEMPLATE: readonly TemplateItem[] = [
+  ...Array.from({ length: 10 }, (_, i) => ({ label: String(i + 1), max: 2 })),
+  ...Array.from({ length: 5 }, (_, i) => [
+    { label: `${i + 11}-A (i)`, max: 16 },
+    { label: `${i + 11}-B (i)`, max: 16 },
+  ]).flat(),
+];
+
+/**
+ * How a script's VAL mark is split over the questions, as an examiner would award it: Part A first (2 marks a
+ * question), then the A choice of each Part B question (up to 16 each). Questions given nothing are left empty.
+ */
+export function scriptMarks(val: number): { label: string; mark: number }[] {
+  const out: { label: string; mark: number }[] = [];
+  let left = val;
+  for (const item of STANDARD_TEMPLATE.filter((t) => !t.label.includes('-B'))) {
+    if (left <= 0) break;
+    const mark = Math.min(item.max, left);
+    out.push({ label: item.label, mark });
+    left -= mark;
+  }
+  return out;
+}
+
+/** The session ticks of the mark entry screens. Valuations here are done in the first half of the forenoon. */
+export type ValuationSession = 'F1' | 'F2' | 'A1' | 'A2' | 'FD';
+export const VALUATION_SESSION: ValuationSession = 'F1';
+
+/** One answer script (theory) or one student (practical) of a sheet. */
+export interface EntryLine {
+  line: MarkLine;
+  /** The dummy number of a theory script; null for a practical (entered by register number) or an absentee. */
+  dummyNo: number | null;
+  /** The VAL mark out of 100, or AB. */
+  valMark: number | 'AB';
+}
+
+/** A theory sheet: one Q.P. code, its dummy numbers from–to (up to 30 scripts), and who valued it when. */
+export interface TheorySheet {
+  qpCode: string;
+  subject: SubjectData;
+  from: number;
+  to: number;
+  scripts: EntryLine[];
+  examiner: StaffData;
+  chief: StaffData;
+  enteredBy: StaffData;
+  valuationDate: string;
+}
+
+/** A practical sheet: one course of one branch, every student registered for it. */
+export interface PracticalSheet {
+  branch: BranchCode;
+  subject: SubjectData;
+  students: EntryLine[];
+  internalExaminer: StaffData;
+  externalExaminer: StaffData;
+  enteredBy: StaffData;
+  valuationDate: string;
+}
+
+/** The most scripts one theory sheet takes (SCRIPTS_PER_SHEET). */
+export const SCRIPTS_PER_SHEET = 30;
+
+const entryOf = (l: MarkLine, semester: number): EntryLine => ({
+  line: l,
+  dummyNo: l.subject.category === 'Theory' ? dummyNumberOf(l.student.admissionNo, l.subject.code, semester) : null,
+  valMark: l.valMark,
+});
+
+/** The valuation date of a subject: the day its examiner appointment gives (theory three working days after the exam). */
+function valuationOf(semester: number, subject: SubjectData): { examiner: StaffData; date: string } {
+  const appointment = appointmentsOfSemester(semester).find((a) => a.subject.code === subject.code);
+  if (!appointment) throw new Error(`${subject.code} has no examiner appointment in semester ${semester}`);
+  return { examiner: appointment.examiner, date: (appointment.dates[0] as { date: string }).date };
+}
+
+/** The chief examiner of a theory valuation: the head of the department's valuation, never the examiner. */
+const chiefFor = (examiner: StaffData): StaffData => staffByCode(examiner.code === 'STF003' ? 'STF001' : 'STF003');
+
+/** Who keys the marks in at the camp. */
+export const DATA_ENTRY_STAFF = 'STF002';
+
+/** The theory sheets of a semester's cycle: one per written Q.P. code, its scripts in dummy-number order. */
+export function theorySheets(semester: number): TheorySheet[] {
+  const lines = (['CSE', 'ECE'] as const).flatMap((b) => markLinesOf(b, semester)).filter((l) => l.subject.category === 'Theory');
+  const byQp = new Map<string, EntryLine[]>();
+  for (const l of lines) byQp.set(l.qpCode, [...(byQp.get(l.qpCode) ?? []), entryOf(l, semester)]);
+  return [...byQp.entries()].map(([qpCode, all]) => {
+    const scripts = all.filter((e) => e.dummyNo !== null).sort((a, b) => (a.dummyNo as number) - (b.dummyNo as number));
+    if (scripts.length > SCRIPTS_PER_SHEET) throw new Error(`${qpCode} has more than ${SCRIPTS_PER_SHEET} scripts: split it into sheets`);
+    const subject = (all[0] as EntryLine).line.subject;
+    const { examiner, date } = valuationOf(semester, subject);
+    return {
+      qpCode,
+      subject,
+      from: (scripts[0] as EntryLine).dummyNo as number,
+      to: (scripts[scripts.length - 1] as EntryLine).dummyNo as number,
+      scripts,
+      examiner,
+      chief: chiefFor(examiner),
+      enteredBy: staffByCode(DATA_ENTRY_STAFF),
+      valuationDate: date,
+    };
+  });
+}
+
+/** The practical sheets of a semester's cycle: one per laboratory or project of each branch, students in register order. */
+export function practicalSheets(semester: number): PracticalSheet[] {
+  const out: PracticalSheet[] = [];
+  for (const branch of ['CSE', 'ECE'] as const) {
+    const lines = markLinesOf(branch, semester).filter((l) => l.subject.category !== 'Theory');
+    const codes = [...new Set(lines.map((l) => l.subject.code))];
+    for (const code of codes) {
+      const students = lines
+        .filter((l) => l.subject.code === code)
+        .sort((a, b) => a.registerNo.localeCompare(b.registerNo, undefined, { numeric: true }))
+        .map((l) => entryOf(l, semester));
+      const subject = (students[0] as EntryLine).line.subject;
+      const { examiner, date } = valuationOf(semester, subject);
+      // The appointed examiner is the internal one; the college's external examiner comes from outside (EXT001),
+      // except for project work, whose appointed examiner is already the external one.
+      const external = staffByCode('EXT001');
+      const internal = examiner.code === external.code ? staffByCode(branch === 'CSE' ? 'STF002' : 'STF004') : examiner;
+      out.push({ branch, subject, students, internalExaminer: internal, externalExaminer: external, enteredBy: staffByCode(DATA_ENTRY_STAFF), valuationDate: date });
+    }
+  }
+  return out;
+}
+
+/** The app's wording on the entry screens. */
+export const EXTERNAL_MARKS_TEXT = {
+  theoryUploaded: 'The marks are uploaded and locked.',
+  practicalUploaded: 'The marks are uploaded and locked.',
+  theoryUploadWarning: 'Marks once uploaded cannot be changed. Please check the marks and dummy numbers before uploading.',
+  locked: 'LOCKED.',
+  /** Theory: "The results of this exam cycle are published, so its marks can no longer be entered or changed." */
+  published: 'The results of this exam cycle are published',
+  /** Practical: "The results of this cycle are published, so these marks can no longer be changed." */
+  practicalPublished: 'The results of this cycle are published',
+} as const;

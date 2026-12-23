@@ -1,0 +1,191 @@
+import { Locator, Page, expect } from '@playwright/test';
+import { ExamCycleData, cycleOfSemester } from '../../test-data';
+import { cycleOptionLabel } from '../../test-data/exam-preparation/exam-applications.data';
+import { StaffData } from '../../test-data/setup/staff.data';
+import { EXTERNAL_MARKS_TEXT, TheorySheet, VALUATION_SESSION, scriptMarks, theorySheets } from '../../test-data/results/external-marks.data';
+import { onceConfirm } from '../../utils/confirm';
+import { BasePage } from '../BasePage';
+import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
+
+/**
+ * Theory Mark Entry by dummy number (RS-05), as at the valuation camp: choose the exam cycle and Q.P. code, a range of
+ * up to 30 dummy numbers, Load scripts, then type each script's marks question by question against the paper's
+ * template. Upload checks every script, writes the end-semester marks and locks the sheet (only someone allowed to
+ * unlock can change it again). Names and register numbers are never shown: the dummy number is all the examiner sees.
+ */
+export class TheoryMarkEntryPage extends BasePage {
+  readonly path = '/results/theory-mark-entry';
+
+  readonly region: Locator;
+  readonly cycleSelect: Locator;
+  readonly qpSelect: Locator;
+  readonly fromBox: Locator;
+  readonly toBox: Locator;
+  readonly loadButton: Locator;
+  readonly uploadButton: Locator;
+  readonly dateBox: Locator;
+  readonly notice: Locator;
+  readonly alert: Locator;
+
+  constructor(page: Page) {
+    super(page);
+    this.region = page.getByRole('region', { name: 'Theory mark entry by dummy number' });
+    this.cycleSelect = page.locator('#tm-cycle');
+    this.qpSelect = page.locator('#tm-qp');
+    this.fromBox = page.locator('#tm-from');
+    this.toBox = page.locator('#tm-to');
+    this.loadButton = this.region.getByRole('button', { name: 'Load scripts', exact: true });
+    this.uploadButton = this.region.getByRole('button', { name: 'Upload marks', exact: true });
+    this.dateBox = page.locator('#tm-date');
+    this.notice = this.region.getByRole('status').filter({ hasText: EXTERNAL_MARKS_TEXT.theoryUploaded });
+    this.alert = this.region.getByRole('alert');
+  }
+
+  /* ---------- navigation ---------- */
+
+  async open(): Promise<void> {
+    const screen = this.page.waitForResponse((r) => r.request().method() === 'GET' && r.url().includes('/api/theory-marks/screen'));
+    await this.goto();
+    await screen;
+    await expect(this.cycleSelect.locator('option').first()).toBeAttached();
+  }
+
+  /** Chooses the exam cycle (its option reads "2022 · Odd semester · End semester (current)"). */
+  async chooseCycle(cycle: ExamCycleData): Promise<void> {
+    const option = this.cycleSelect.locator('option', { hasText: cycleOptionLabel(cycle) }).first();
+    const value = await option.getAttribute('value');
+    expect(value, `${cycle.name} must be offered`).not.toBeNull();
+    if ((await this.cycleSelect.inputValue()) !== value) {
+      const screen = this.page.waitForResponse((r) => r.url().includes('/api/theory-marks/screen'));
+      await this.cycleSelect.selectOption(value as string);
+      await screen;
+    }
+  }
+
+  /** The Q.P. code's option: "QPCS1001 · Engineering Mathematics I (6 scripts)", " · no template" when it has none. */
+  qpOption(qpCode: string): Locator {
+    return this.qpSelect.locator('option', { hasText: new RegExp(`^${qpCode} `) });
+  }
+
+  /** The chip of a sheet already made: "1001–1006 · uploaded · entered 6/6" (or "draft"). */
+  sheetChip(sheet: Pick<TheorySheet, 'from' | 'to'>): Locator {
+    return this.region.getByRole('button', { name: new RegExp(`^${sheet.from}–${sheet.to} · `) });
+  }
+
+  /** Chooses the paper and loads the sheet's dummy numbers. */
+  async loadSheet(cycle: ExamCycleData, sheet: TheorySheet): Promise<void> {
+    await this.chooseCycle(cycle);
+    await expect(this.qpOption(sheet.qpCode), `${sheet.qpCode} must have its dummy numbers (Dummy Numbering)`).toHaveCount(1);
+    await this.qpSelect.selectOption({ value: sheet.qpCode });
+    await this.fromBox.fill(String(sheet.from));
+    await this.toBox.fill(String(sheet.to));
+    const loaded = this.page.waitForResponse((r) => r.request().method() === 'GET' && /\/api\/theory-marks\?/.test(r.url()));
+    await this.loadButton.click();
+    expect((await loaded).ok(), `the scripts ${sheet.from}–${sheet.to} of ${sheet.qpCode} must load`).toBe(true);
+    await expect(this.statusSelect(sheet.from)).toBeVisible();
+  }
+
+  /* ---------- the sheet ---------- */
+
+  cell(dummyNo: number, question: string): Locator {
+    return this.region.getByRole('textbox', { name: `Dummy number ${dummyNo}, question ${question}`, exact: true });
+  }
+
+  statusSelect(dummyNo: number): Locator {
+    return this.region.getByRole('combobox', { name: `Dummy number ${dummyNo}, status`, exact: true });
+  }
+
+  /** The script's row; its last cell is the total (VAL mark, AB or WH). */
+  totalCell(dummyNo: number): Locator {
+    return this.region.getByRole('row').filter({ has: this.statusSelect(dummyNo) }).getByRole('cell').last();
+  }
+
+  /** Is the cycle published (the sheet can no longer take marks)? */
+  async isPublished(): Promise<boolean> {
+    return this.region.getByRole('status').filter({ hasText: EXTERNAL_MARKS_TEXT.published }).isVisible();
+  }
+
+  /** Is the sheet on screen uploaded and locked? */
+  async isLocked(): Promise<boolean> {
+    return this.region.getByText(EXTERNAL_MARKS_TEXT.locked, { exact: true }).isVisible();
+  }
+
+  /** Picks a member of staff in one of the type-to-search pickers (by staff code, which only they match). */
+  async pickStaff(picker: Locator, staff: StaffData): Promise<void> {
+    await picker.click();
+    await picker.fill(staff.code);
+    await this.page.getByRole('option', { name: new RegExp(`^${staff.name.replace(/\./g, '\\.')}`) }).first().click();
+    await expect(picker).toHaveValue(new RegExp(`^${staff.name.replace(/\./g, '\\.')}`));
+  }
+
+  /** Types every script's marks, fills the valuation details, and uploads (accepting the warning). */
+  async enterAndUpload(sheet: TheorySheet): Promise<void> {
+    for (const s of sheet.scripts) {
+      const dummyNo = s.dummyNo as number;
+      if (s.valMark === 'AB') {
+        await this.statusSelect(dummyNo).selectOption('ABSENT');
+        continue;
+      }
+      for (const { label, mark } of scriptMarks(s.valMark)) await this.cell(dummyNo, label).fill(String(mark));
+      await expect(this.totalCell(dummyNo), `total of script ${dummyNo}`).toHaveText(String(s.valMark));
+    }
+    await this.pickStaff(this.page.locator('#tm-examiner'), sheet.examiner);
+    await this.pickStaff(this.page.locator('#tm-chief'), sheet.chief);
+    await this.pickStaff(this.page.locator('#tm-entered'), sheet.enteredBy);
+    await this.dateBox.fill(sheet.valuationDate);
+    const session = this.region.getByRole('checkbox', { name: VALUATION_SESSION, exact: true });
+    if (!(await session.isChecked())) await session.check();
+
+    onceConfirm(this.page, (d) => {
+      expect(d.message()).toBe(EXTERNAL_MARKS_TEXT.theoryUploadWarning);
+      return d.accept();
+    });
+    const uploaded = this.page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/theory-marks/upload'));
+    await this.uploadButton.click();
+    const response = await uploaded;
+    if (!response.ok()) throw new Error(`Uploading ${sheet.qpCode} ${sheet.from}–${sheet.to} was refused: ${await response.text()}`);
+    await expect(this.notice).toBeVisible();
+  }
+
+  /** The sheet on screen holds exactly the plan's totals, and is locked. */
+  async expectSheet(sheet: TheorySheet): Promise<void> {
+    for (const s of sheet.scripts) {
+      await expect(this.totalCell(s.dummyNo as number), `${sheet.qpCode} script ${s.dummyNo}`).toHaveText(String(s.valMark));
+    }
+    expect(await this.isLocked(), `${sheet.qpCode} ${sheet.from}–${sheet.to} must be uploaded and locked`).toBe(true);
+  }
+
+  /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
+
+  /**
+   * One sheet: when it is already uploaded, its totals are only checked (a different mark fails: it is never
+   * overwritten); otherwise every script is entered, the sheet uploaded, and checked again after a fresh visit.
+   */
+  async ensureSheet(cycle: ExamCycleData, sheet: TheorySheet): Promise<EnsureResult> {
+    await this.open();
+    await this.chooseCycle(cycle);
+    await this.qpSelect.selectOption({ value: sheet.qpCode });
+    const uploaded = (await this.sheetChip(sheet).count()) > 0 && /· uploaded ·/.test((await this.sheetChip(sheet).textContent()) ?? '');
+    await this.loadSheet(cycle, sheet);
+    if (uploaded) {
+      await this.expectSheet(sheet);
+      return 'verified';
+    }
+    // A cycle published before these screens existed (app main 5d09268) had its marks uploaded on the old Mark Entry
+    // sheet: there is no theory sheet to enter or check, and Final Mark Review checks those marks instead.
+    if (await this.isPublished()) return 'verified';
+    await this.enterAndUpload(sheet);
+    await this.open();
+    await this.loadSheet(cycle, sheet);
+    await this.expectSheet(sheet);
+    return 'created';
+  }
+
+  /** Every written paper of a semester's cycle. */
+  async ensureSemester(semesterNo: number): Promise<Record<string, EnsureResult>> {
+    const cycle = cycleOfSemester(semesterNo);
+    const result: Record<string, EnsureResult> = {};
+    for (const sheet of theorySheets(semesterNo)) result[`${sheet.qpCode} ${sheet.from}–${sheet.to}`] = await this.ensureSheet(cycle, sheet);
+    return result;
+  }
+}

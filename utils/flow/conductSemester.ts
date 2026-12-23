@@ -8,6 +8,8 @@ import { StudentStrengthAbstractPage } from '../../pages/reports/StudentStrength
 import { ConsolidatedGradeSheetPage } from '../../pages/results/ConsolidatedGradeSheetPage';
 import { IndividualMarkEntryPage } from '../../pages/results/IndividualMarkEntryPage';
 import { MarkEntryPage } from '../../pages/results/MarkEntryPage';
+import { PracticalMarkEntryPage } from '../../pages/results/PracticalMarkEntryPage';
+import { TheoryMarkEntryPage } from '../../pages/results/TheoryMarkEntryPage';
 import { ModerationPage } from '../../pages/results/ModerationPage';
 import { ExamSettingsPage } from '../../pages/setup/ExamSettingsPage';
 import { ResultPublicationPage } from '../../pages/setup/ResultPublicationPage';
@@ -93,9 +95,11 @@ export function semesterSteps(n: number): SemesterStep[] {
   });
   steps.push({ name: 'give every paper its dummy numbers (the exam-day attendance is ensured first)', run: (page) => ensureDummyNumbers(page, n) });
   steps.push({
-    name: 'enter the end-semester marks (internal, valuation) of both branches',
-    run: (page) => ensureDummyNumbers(page, n).then(() => new MarkEntryPage(page).ensureSemester(n)),
+    name: 'value every written paper by dummy number (Theory Mark Entry)',
+    run: (page) => ensureDummyNumbers(page, n).then(() => new TheoryMarkEntryPage(page).ensureSemester(n)),
   });
+  steps.push({ name: 'enter every practical by register number (Practical Mark Entry)', run: (page) => new PracticalMarkEntryPage(page).ensureSemester(n) });
+  steps.push({ name: 'review and finalize the consolidated marks of both branches (Final Mark Review)', run: (page) => new MarkEntryPage(page).ensureSemester(n) });
   steps.push({ name: 'moderation: nobody is moderated (the plan has no eligible paper)', run: (page) => new ModerationPage(page).ensureSemester(n) });
   steps.push({ name: "verify every student's marks under Individual Mark Entry", run: (page) => new IndividualMarkEntryPage(page).ensureSemester(n) });
   steps.push({ name: 'publish the results of the semester', run: (page) => new ResultPublicationPage(page).ensureSemester(n) });

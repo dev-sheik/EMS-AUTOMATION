@@ -47,7 +47,8 @@ export class ExamApplicationFormsPage extends BasePage {
     this.batchSelect = page.locator('#ap-batch');
     this.kindSelect = page.locator('#ap-kind');
     this.branchSelect = page.locator('#ap-branch');
-    this.list = page.getByRole('complementary', { name: 'Students', exact: true });
+    // The list panel is named after the screen and the list (app main 5d09268; was just "Students").
+    this.list = page.getByRole('complementary', { name: 'Exam application forms » Students', exact: true });
     this.detail = page.getByRole('region', { name: 'Application form' });
     this.sheet = this.detail.locator('article');
     this.warnings = this.detail.getByRole('status').getByRole('listitem');
