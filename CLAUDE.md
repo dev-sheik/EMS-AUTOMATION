@@ -229,8 +229,8 @@ Exam Preparation (`tests/exam-preparation`):
 | 06 | Exam Timetable | done (12) |
 | 07 | Internal Test Timetable | done (11) |
 | 08 | Seating Plans & Reports | done (9; halls-too-small fails on purpose: EP-09-R5, section 9; uses a temporary hall "Hall TMP SEAT", deleted afterwards) |
-| 09 | Practical Exam Schedules | **not covered** (stub page object and spec) |
-| 10 | Duty Allotments & Claims | **not covered** (stub page object and spec) |
+| 09 | Practical Exam Schedules | done (14; temporary sittings only, semester 7 ECE lab. 4 fail on purpose in a separate non-serial group: the remove prompt opens behind the dialog, and EP-10-R5 Sunday / holiday / written-paper clash, section 9) |
+| 10 | Duty Allotments & Claims | done (13; temporary duties only; sets four remuneration rates on Institution Settings and puts them back. The cross-cycle duty test fails on purpose: EP-11-R1, section 9) |
 | 11 | Internal Test Attendance | done (17; the elective sheet test fails on purpose: EP-12-R2, section 9) |
 | 12 | End Semester Attendance | done (8) |
 | 13 | Dummy Numbering | done (9) |
@@ -253,7 +253,7 @@ Reports (`tests/reports`):
 | --- | --- | --- |
 | 01 | Student Strength Abstract | done (5) |
 
-**Coverage (2026-12-24): 32 of the 34 menu modules.** All 32 have their own spec (Results specs renumbered to the app menu order on 2026-12-24) (about 300 tests as written; the counts for Setup 01–12 are from real runs, which include tests generated in loops, the rest are tests written in the file). None is left "full flow only". Practical Exam Schedules and Duty Allotments & Claims are not covered. Login smoke tests (`tests/smoke`, `tests/ui/login`) pass.
+**Coverage (2026-12-24): all 34 menu modules.** Every one has its own spec (Results specs renumbered to the app menu order on 2026-12-24) (about 330 tests as written; the counts for Setup 01–12 are from real runs, which include tests generated in loops, the rest are tests written in the file). None is left "full flow only". Login smoke tests (`tests/smoke`, `tests/ui/login`) pass.
 
 Full flow (`tests/full-flow/full-flow.spec.ts`): runs the whole Setup chain, then semesters 1–8 from `semesterSteps(n)` in `utils/flow/conductSemester.ts` (make the semester's cycle current → that semester's events, e.g. the semester-7 moves → its exam process, with the Student Strength Abstract report checked after each roll), then the end of the batch's life:
 - after semester 8's results: every consolidated grade sheet as the results stand (Divya Lakshmi still has CS7002, so she is warned and cannot be printed);
@@ -278,6 +278,8 @@ Not covered yet, to pick up later: Holidays "Print list" (it opens the browser p
 - (2026-12-24) **Seating: halls too small** (EP-09-R5, confirmed): the screen shows only a count of unseated students (no names), and Save asks "Save anyway?" and then saves the incomplete plan; the server does not refuse it.
 - (2026-12-24) **Internal Test Attendance: an elective sheet lists every student of the branch** (EP-12-R2, confirmed): CS5004 shows 6, though nobody registered for it. The full flow saved attendance for all of them at the semester 5-7 electives.
 - (2026-12-24) Questions recorded in the business-logic app, not yet answered: a past cycle shows the subject's latest Q.P. code (CS1003 shows QPCS1003A2 on semester 1, EP-04-R1 DRAFT; the attendance spec accepts either); internal marks with too many decimals are rounded, not refused; MODEL (no attendance) is still offered on Internal Test Attendance.
+- (2026-12-24) **Practical Exam Schedules:** "Remove this sitting?" opens behind the modal sitting dialog and cannot be clicked (a user must press Esc first; the page object does that so clean-up works). EP-10-R5 (confirmed): sittings on a Sunday, a holiday and in the students' written-paper session are all saved. Nothing checks that every registered student has a sitting (EP-10-R1, code only).
+- (2026-12-24) **Duty Allotments:** the same person can be given a duty in the same date and session through a second exam cycle (EP-11-R1, confirmed); the one-duty check is per cycle only.
 
 ## 10. When you finish a piece of work
 

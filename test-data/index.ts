@@ -15,3 +15,4 @@ export * from './exam-preparation/nominal-roll.data';
 export * from './exam-preparation/exam-applications.data';
 export * from './exam-preparation/qp-codes.data';
 export * from './exam-preparation/exam-timetable.data';
+export * from './exam-preparation/practical-schedules.data';
