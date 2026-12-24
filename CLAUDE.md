@@ -243,8 +243,8 @@ Results (`tests/results`):
 | 01 | Theory Mark Entry (by dummy number) | done (8; unlocks the supplementary sheet with a reason to try the refusals, then uploads the same marks again: owner's choice 2026-12-24) |
 | 02 | Practical Mark Entry (by register number) | done (4, read-only: every practical sheet is published, so the open-sheet refusals RS-06-R3/R6 wait for an unpublished practical sheet) |
 | 03 | Final Mark Review (consolidated) | done (5; the supplementary test fails on purpose: internal mark not carried, section 9) |
-| 04 | Moderation | full flow only (own spec is a stub) |
-| 05 | Individual Mark Entry | full flow only (own spec is a stub) |
+| 04 | Moderation | done (12; Run previews only: every semester against the plan, a larger allowance / per-subject cap, arrears and absentees never eligible, published semesters locked) |
+| 05 | Individual Mark Entry | done (5; lookups by register / admission / roll number, the shared-roll refusal, registered subjects only, published cycle locked. Saving a correction waits for an unpublished, finalized cycle) |
 | 06 | Consolidated Grade Sheet | done (7) |
 
 Reports (`tests/reports`):
@@ -253,7 +253,7 @@ Reports (`tests/reports`):
 | --- | --- | --- |
 | 01 | Student Strength Abstract | done (5) |
 
-**Coverage (2026-12-24): 32 of the 34 menu modules.** 27 have their own spec (Results specs renumbered to the app menu order on 2026-12-24) (about 260 tests as written; the counts for Setup 01–12 are from real runs, which include tests generated in loops, the rest are tests written in the file). 6 are exercised only through the full flow ("full flow only": their own spec, with refusals and add/edit/delete, is still to be written). Practical Exam Schedules and Duty Allotments & Claims are not covered. Login smoke tests (`tests/smoke`, `tests/ui/login`) pass.
+**Coverage (2026-12-24): 32 of the 34 menu modules.** 29 have their own spec (Results specs renumbered to the app menu order on 2026-12-24) (about 260 tests as written; the counts for Setup 01–12 are from real runs, which include tests generated in loops, the rest are tests written in the file). 4 are exercised only through the full flow ("full flow only": their own spec, with refusals and add/edit/delete, is still to be written). Practical Exam Schedules and Duty Allotments & Claims are not covered. Login smoke tests (`tests/smoke`, `tests/ui/login`) pass.
 
 Full flow (`tests/full-flow/full-flow.spec.ts`): runs the whole Setup chain, then semesters 1–8 from `semesterSteps(n)` in `utils/flow/conductSemester.ts` (make the semester's cycle current → that semester's events, e.g. the semester-7 moves → its exam process, with the Student Strength Abstract report checked after each roll), then the end of the batch's life:
 - after semester 8's results: every consolidated grade sheet as the results stand (Divya Lakshmi still has CS7002, so she is warned and cannot be printed);

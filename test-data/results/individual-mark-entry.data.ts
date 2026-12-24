@@ -52,6 +52,8 @@ export const INDIVIDUAL_TEXT = {
   ciaAboveMax: (code: string, mark: number, max: number) => `${code}: the internal mark ${mark} is above the maximum of ${max}.`,
   discard: 'Discard your unsaved changes?',
   published: 'The results of this exam cycle are published, so marks cannot be changed. Unpublish them under Setup → Result Publication first.',
+  /** A roll number two students share (roll numbers restart in each branch): refused, the register number is needed (RS-02-R1). */
+  ambiguous: (q: string) => `More than one student has the number "${q}". Use the register number.`,
   /** A number nobody has, for the "not on the roll" refusal. */
   unknownNumber: 'NOSUCH999',
 } as const;
