@@ -124,16 +124,18 @@ test.describe(`Institution Settings (SU-12), batch ${BATCH_YEAR}`, () => {
     await settings.openFresh(DETAILS);
     await settings.field('Location').fill('Unsaved place');
 
-    onceConfirm(settings.page, (dialog) => {
+    const cancelled = onceConfirm(settings.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
-      void dialog.dismiss();
+      return dialog.dismiss();
     });
     await settings.groupButton(ATTENDANCE).click();
+    await cancelled;
     await expect(settings.groupButton(DETAILS)).toHaveAttribute('aria-current', 'true');
     await expect(settings.field('Location')).toHaveValue('Unsaved place');
 
-    onceConfirm(settings.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(settings.page, (dialog) => dialog.accept());
     await settings.groupButton(ATTENDANCE).click();
+    await accepted;
     await expect(settings.groupButton(ATTENDANCE)).toHaveAttribute('aria-current', 'true');
 
     await settings.openGroup(DETAILS);

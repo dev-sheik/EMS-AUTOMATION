@@ -176,8 +176,9 @@ export class InternalTestSettingsPage extends BasePage {
   }
 
   async deleteSelected(): Promise<void> {
-    onceConfirm(this.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(this.page, (dialog) => dialog.accept());
     await this.deleteButton.click();
+    await accepted;
   }
 
   async removeIfPresent(code: string): Promise<void> {

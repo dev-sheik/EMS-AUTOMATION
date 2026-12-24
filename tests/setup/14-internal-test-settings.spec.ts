@@ -145,16 +145,18 @@ test.describe(`Internal Test Settings (SU-15), batch ${BATCH_YEAR} (${INTERNAL_T
     await tests.select(cia1.code);
     await tests.testMax('Theory').fill('60');
 
-    onceConfirm(tests.page, (dialog) => {
+    const cancelled = onceConfirm(tests.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
-      void dialog.dismiss();
+      return dialog.dismiss();
     });
     await tests.testButton(cia2.code).click();
+    await cancelled;
     await expect(tests.code).toHaveValue(cia1.code);
     await expect(tests.testMax('Theory')).toHaveValue('60');
 
-    onceConfirm(tests.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(tests.page, (dialog) => dialog.accept());
     await tests.testButton(cia2.code).click();
+    await accepted;
     await expect(tests.code).toHaveValue(cia2.code);
     await tests.select(cia1.code);
     await tests.expectForm(cia1);
@@ -181,11 +183,12 @@ test.describe(`Internal Test Settings (SU-15), batch ${BATCH_YEAR} (${INTERNAL_T
       await tests.expectForm(edited);
 
       // Delete: saying no keeps it, saying yes removes it.
-      onceConfirm(tests.page, (dialog) => {
+      const cancelled = onceConfirm(tests.page, (dialog) => {
         expect(dialog.message()).toBe(`Delete "${edited.name}"? This cannot be undone.`);
-        void dialog.dismiss();
+        return dialog.dismiss();
       });
       await tests.deleteButton.click();
+      await cancelled;
       await expect(tests.row(edited.code)).toHaveCount(1);
       await tests.deleteSelected();
       await expect(tests.row(edited.code)).toHaveCount(0);

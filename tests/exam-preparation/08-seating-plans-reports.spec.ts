@@ -119,11 +119,12 @@ test.describe('Seating Plans and Reports (EP-09)', () => {
     // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
     test.skip(seating.savedLocked, `the plan of ${slot(first)} is locked, so it offers no Delete`);
     let asked = '';
-    onceConfirm(sharedPage, (d) => {
+    const cancelled = onceConfirm(sharedPage, (d) => {
       asked = d.message();
-      void d.dismiss();
+      return d.dismiss();
     });
     await seating.deletePlanButton.click();
+    await cancelled;
     await expect.poll(() => asked).toBe(SEATING_TEXT.deletePrompt);
     await expect(seating.status).toHaveText('SAVED');
 

@@ -107,11 +107,12 @@ test.describe(`Transfer and Rejoin Handling (SU-09), batch ${BATCH_YEAR}`, () =>
     await moves.toBranch.selectOption({ label: await moves.toBranch.locator('option').evaluateAll((os, name) => (os as HTMLOptionElement[]).map((o) => o.textContent ?? '').find((t) => t.startsWith(name)) ?? '', BATCH2022.branches[1].name) });
     await moves.reference.fill('E2E-NO-001');
 
-    onceConfirm(moves.page, (dialog) => {
+    const cancelled = onceConfirm(moves.page, (dialog) => {
       expect(dialog.message()).toBe(`Transfer ${student.name}? This moves the student to the chosen year and branch.`);
-      void dialog.dismiss();
+      return dialog.dismiss();
     });
     await moves.transferButton.click();
+    await cancelled;
     await expect(moves.done).toHaveCount(0);
     await expect(moves.historyRows).toHaveCount(before);
     await moves.open();

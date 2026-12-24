@@ -1,6 +1,6 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
-import { EXAM_CYCLES, EXAM_SETTINGS, FIRST_CYCLE } from '../../test-data';
+import { EXAM_CYCLES, EXAM_SETTINGS, FIRST_CYCLE, SUPPLEMENTARY_CYCLE } from '../../test-data';
 import { CYCLES_GROUP } from '../../pages/setup/ExamSettingsPage';
 import { onceConfirm } from '../../utils/confirm';
 
@@ -36,11 +36,12 @@ test.describe(`Exam Settings (SU-13), batch ${BATCH_YEAR}`, () => {
     });
   }
 
-  test('exactly one cycle is current, and it is one of the batch\'s semester cycles', async ({ examSettingsPage: exam }) => {
-    // Which one moves on as the batch goes through its semesters; a fresh system starts at semester 1.
+  test('exactly one cycle is current, and it is one of the batch\'s cycles', async ({ examSettingsPage: exam }) => {
+    // Which one moves on as the batch goes through its semesters, ending with the supplementary exam;
+    // a fresh system starts at semester 1.
     await exam.openFresh(CYCLES_GROUP);
     const current = await exam.currentCycleName();
-    expect(EXAM_CYCLES.map((c) => c.name), `the current cycle "${current}" should be one of batch ${BATCH_YEAR}'s`).toContain(current);
+    expect([...EXAM_CYCLES, SUPPLEMENTARY_CYCLE].map((c) => c.name), `the current cycle "${current}" should be one of batch ${BATCH_YEAR}'s`).toContain(current);
     await expect(exam.saveButton).toHaveCount(0);
   });
 
@@ -168,16 +169,18 @@ test.describe(`Exam Settings (SU-13), batch ${BATCH_YEAR}`, () => {
     await exam.openFresh(REGISTRATION);
     await exam.field('Additional credit courses offered per semester').fill('7');
 
-    onceConfirm(exam.page, (dialog) => {
+    const cancelled = onceConfirm(exam.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
-      void dialog.dismiss();
+      return dialog.dismiss();
     });
     await exam.groupButton('Timetable').click();
+    await cancelled;
     await expect(exam.groupButton(REGISTRATION)).toHaveAttribute('aria-current', 'true');
     await expect(exam.field('Additional credit courses offered per semester')).toHaveValue('7');
 
-    onceConfirm(exam.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(exam.page, (dialog) => dialog.accept());
     await exam.groupButton('Timetable').click();
+    await accepted;
     await expect(exam.groupButton('Timetable')).toHaveAttribute('aria-current', 'true');
     await exam.openGroup(REGISTRATION);
     await expect(exam.field('Additional credit courses offered per semester')).toHaveValue('2');

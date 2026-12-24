@@ -91,8 +91,9 @@ export class NonLetterGradeClassesPage extends BasePage {
   }
 
   async deleteSelected(): Promise<void> {
-    onceConfirm(this.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(this.page, (dialog) => dialog.accept());
     await this.deleteButton.click();
+    await accepted;
   }
 
   /** Deletes a class if it is there; used to clean up after a test, whatever happened in it. */

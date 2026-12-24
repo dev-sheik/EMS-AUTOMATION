@@ -140,16 +140,18 @@ test.describe(`Exam Halls (SU-10), batch ${BATCH_YEAR}`, () => {
     await halls.select(hallA.name);
     await halls.occupants.fill('25');
 
-    onceConfirm(halls.page, (dialog) => {
+    const cancelled = onceConfirm(halls.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
-      void dialog.dismiss();
+      return dialog.dismiss();
     });
     await halls.hallButton(hallB.name).click();
+    await cancelled;
     await expect(halls.name).toHaveValue(hallA.name);
     await expect(halls.occupants).toHaveValue('25');
 
-    onceConfirm(halls.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(halls.page, (dialog) => dialog.accept());
     await halls.hallButton(hallB.name).click();
+    await accepted;
     await expect(halls.name).toHaveValue(hallB.name);
     await halls.select(hallA.name);
     await halls.expectForm(hallA);
@@ -179,11 +181,12 @@ test.describe(`Exam Halls (SU-10), batch ${BATCH_YEAR}`, () => {
       await halls.expectForm(edited);
 
       // Delete: saying no keeps it, saying yes removes it.
-      onceConfirm(halls.page, (dialog) => {
+      const cancelled = onceConfirm(halls.page, (dialog) => {
         expect(dialog.message()).toContain(temporary.name);
-        void dialog.dismiss();
+        return dialog.dismiss();
       });
       await halls.deleteButton.click();
+      await cancelled;
       await expect(halls.row(temporary.name)).toHaveCount(1);
       await halls.deleteSelected();
       await expect(halls.row(temporary.name)).toHaveCount(0);

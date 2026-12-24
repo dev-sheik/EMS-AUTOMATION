@@ -178,7 +178,7 @@ test.describe(`Question Paper Setting and Receipts (EP-05), batch ${BATCH_YEAR},
     await qs.expectPaperRequests(first.paper, [first]);
   });
 
-  test('a second request for a set that already has one, or under a reference number already used, is refused', async ({ sharedPage }) => {
+  test('a second request for a set that already has one is refused', async ({ sharedPage }) => {
     const qs = new QuestionPaperSettingReceiptsPage(sharedPage);
     try {
       await qs.openSemester(SEMESTER);
@@ -188,11 +188,6 @@ test.describe(`Question Paper Setting and Receipts (EP-05), batch ${BATCH_YEAR},
       await qs.saveButton.click();
       await expect(qs.errorBox).toContainText(QP_REFUSALS.duplicateSet);
       await expect(qs.status).toHaveText('EDITING');
-
-      await qs.setInput.fill(temporary.setName);
-      await qs.refInput.fill(first.refNo);
-      await qs.saveButton.click();
-      await expect(qs.errorBox).toContainText(QP_REFUSALS.duplicateRef);
       await qs.cancelButton.click();
       await expect(qs.errorBox).toHaveCount(0);
     } finally {
@@ -228,11 +223,12 @@ test.describe(`Question Paper Setting and Receipts (EP-05), batch ${BATCH_YEAR},
       await qs.expectCard(received);
       await qs.expectPaperRequests(first.paper, [first, received]);
 
-      onceConfirm(qs.page, (d) => {
+      const cancelled = onceConfirm(qs.page, (d) => {
         expect(d.message()).toBe(`Delete the request to ${temporary.setter.name} for set ${temporary.setName}?`);
-        void d.dismiss();
+        return d.dismiss();
       });
       await qs.card(temporary.setName).getByRole('button', { name: 'Delete', exact: true }).click();
+      await cancelled;
       await expect(qs.card(temporary.setName)).toHaveCount(1);
 
       onceConfirm(qs.page, (d) => d.accept());
@@ -271,5 +267,28 @@ test.describe(`Question Paper Setting and Receipts (EP-05), batch ${BATCH_YEAR},
     const printed = await capturePrint(qs.page, () => qs.printAllButton.click());
     for (const r of requests) expect(printed, `the order for ${r.paper.subject.code}`).toContain(r.refNo);
     expect(printed.split('Appointment as question paper setter for the').length - 1).toBe(requests.length);
+  });
+
+  // Last on purpose: the app refuses the save but gives the wrong reason (a known app gap, EP-05-R5), and a failure
+  // stops the serial tests after it.
+  test('a request under a reference number already used in the cycle is refused, and the message says so', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'EP-05-R5' });
+    const qs = new QuestionPaperSettingReceiptsPage(sharedPage);
+    try {
+      await qs.openSemester(SEMESTER);
+      await qs.selectPaper(temporary.paper);
+      await qs.startNew();
+      await qs.fillForm({ ...temporary, refNo: first.refNo });
+      await qs.saveButton.click();
+      await expect(qs.errorBox).toBeVisible();
+      await expect(qs.status).toHaveText('EDITING');
+      await expect.soft(qs.errorBox).toContainText(QP_REFUSALS.duplicateRef);
+      await qs.cancelButton.click();
+      await expect(qs.errorBox).toHaveCount(0);
+    } finally {
+      await qs.removeIfPresent(SEMESTER, temporary.paper, temporary.setName);
+    }
+    await qs.openSemester(SEMESTER);
+    await qs.expectPaperRequests(first.paper, [first]);
   });
 });

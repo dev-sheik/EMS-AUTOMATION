@@ -62,7 +62,7 @@ test.describe(`User Privileges (SU-16), batch ${BATCH_YEAR}`, () => {
 
     // Menus other than Setup start closed; opening Results shows the role reads the results modules.
     await users.expandMenu('Results');
-    await expect(users.levelGroup('Mark Entry').getByRole('button', { name: 'Read', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(users.levelGroup('Theory Mark Entry (by Dummy No.)').getByRole('button', { name: 'Read', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(users.status).toHaveCount(0);
   });
 
@@ -185,16 +185,18 @@ test.describe(`User Privileges (SU-16), batch ${BATCH_YEAR}`, () => {
     await users.select(coe.loginId);
     await users.name.fill('Unsaved name');
 
-    onceConfirm(users.page, (dialog) => {
+    const cancelled = onceConfirm(users.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
-      void dialog.dismiss();
+      return dialog.dismiss();
     });
     await users.userButton(examCell.loginId).click();
+    await cancelled;
     await expect(users.loginId).toHaveValue(coe.loginId);
     await expect(users.name).toHaveValue('Unsaved name');
 
-    onceConfirm(users.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(users.page, (dialog) => dialog.accept());
     await users.userButton(examCell.loginId).click();
+    await accepted;
     await expect(users.loginId).toHaveValue(examCell.loginId);
     await users.select(coe.loginId);
     await users.expectForm(coe);

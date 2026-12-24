@@ -105,16 +105,18 @@ test.describe(`Semester Grade Scheme (SU-05), batch ${BATCH_YEAR}`, () => {
     await grades.select(scheme.effectiveFrom);
     await grades.cell('Classification', 0).fill('Unsaved text');
 
-    onceConfirm(grades.page, (dialog) => {
+    const cancelled = onceConfirm(grades.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
-      void dialog.dismiss();
+      return dialog.dismiss();
     });
     await grades.newButton.click();
+    await cancelled;
     await expect(grades.batchYear).toHaveValue(String(scheme.effectiveFrom));
     await expect(grades.cell('Classification', 0)).toHaveValue('Unsaved text');
 
-    onceConfirm(grades.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(grades.page, (dialog) => dialog.accept());
     await grades.newButton.click();
+    await accepted;
     await expect(grades.batchYear).toHaveValue('');
     await grades.select(scheme.effectiveFrom);
     await grades.expectBands(scheme.bands);
@@ -155,11 +157,12 @@ test.describe(`Semester Grade Scheme (SU-05), batch ${BATCH_YEAR}`, () => {
       ]);
 
       // Delete: saying no keeps it, saying yes removes it.
-      onceConfirm(grades.page, (dialog) => {
+      const cancelled = onceConfirm(grades.page, (dialog) => {
         expect(dialog.message()).toContain(`${year} batch`);
-        void dialog.dismiss();
+        return dialog.dismiss();
       });
       await grades.deleteButton.click();
+      await cancelled;
       await expect(grades.row(year)).toHaveCount(1);
       await grades.deleteSelected();
       await expect(grades.row(year)).toHaveCount(0);

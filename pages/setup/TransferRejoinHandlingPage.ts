@@ -133,8 +133,9 @@ export class TransferRejoinHandlingPage extends BasePage {
 
   /** Clicks the Transfer or Rejoin button and accepts the confirmation. */
   async submit(type: 'Transfer' | 'Rejoin'): Promise<void> {
-    onceConfirm(this.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(this.page, (dialog) => dialog.accept());
     await (type === 'Transfer' ? this.transferButton : this.rejoinButton).click();
+    await accepted;
   }
 
   /* ---------- ensure ---------- */

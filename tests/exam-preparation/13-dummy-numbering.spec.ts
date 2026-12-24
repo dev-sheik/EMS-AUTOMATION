@@ -28,7 +28,8 @@ const last = plans.at(-1) as DummyPaperPlan;
 const refs = bundleRefsInExamOrder(cycle, plans.map((p) => p.qpCode));
 const students = first.numbers.length;
 const firstFrom = first.fromNo as number;
-const dates = [...new Set(plans.map((p) => p.paper.timetable?.examDate ?? ''))].sort();
+/** The written papers' exam dates; laboratories and projects have none. */
+const dates = [...new Set(plans.map((p) => p.paper.timetable?.examDate ?? ''))].filter((d) => d !== '').sort();
 const [firstDate] = dates as [string];
 /** Where the batch is now; clearing and renumbering a paper is only done in the batch's own semester. */
 let batchSemester: number | null = null;
@@ -149,11 +150,12 @@ test.describe(`Dummy Numbering (EP-14), batch ${BATCH_YEAR}, semester ${SEMESTER
     const dn = new DummyNumberingPage(sharedPage);
     await dn.openSemester(SEMESTER);
     await dn.choosePaper(first.qpCode);
-    onceConfirm(dn.page, (d) => {
+    const cancelled = onceConfirm(dn.page, (d) => {
       expect(d.message()).toBe(DUMMY_TEXT.clear(first.qpCode));
-      void d.dismiss();
+      return d.dismiss();
     });
     await dn.clearButton.click();
+    await cancelled;
     await expect(dn.page.getByRole('alertdialog', { name: 'Confirm' })).toHaveCount(0);
     await dn.expectNumbers(first);
     await dn.openSemester(SEMESTER);

@@ -163,11 +163,12 @@ test.describe(`Exam Timetable (EP-07), batch ${BATCH_YEAR}, semester ${SEMESTER}
   test('choosing another exam with unsaved dates asks first, and Cancel keeps you here', async ({ examTimetablePage: tt }) => {
     await tt.openSemester(SEMESTER);
     await tt.sessionSelect(firstCse.subject.code).selectOption('AFTERNOON');
-    onceConfirm(tt.page, (d) => {
+    const cancelled = onceConfirm(tt.page, (d) => {
       expect(d.message()).toBe('Discard your unsaved changes?');
-      void d.dismiss();
+      return d.dismiss();
     });
     await tt.cycleSelect.selectOption(await tt.cycleValue(cycleOfSemester(SEMESTER + 1)));
+    await cancelled;
     await expect(tt.sessionSelect(firstCse.subject.code)).toHaveValue('AFTERNOON');
     await tt.cancelButton.click();
     await tt.openSemester(SEMESTER);

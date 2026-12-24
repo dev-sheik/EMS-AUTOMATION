@@ -137,8 +137,9 @@ export abstract class BatchSchemePage extends BasePage {
   }
 
   async deleteSelected(): Promise<void> {
-    onceConfirm(this.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(this.page, (dialog) => dialog.accept());
     await this.deleteButton.click();
+    await accepted;
   }
 
   /** Deletes a batch's scheme if there is one; used to clean up after a test whatever happened in it. */

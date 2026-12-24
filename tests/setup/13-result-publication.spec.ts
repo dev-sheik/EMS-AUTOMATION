@@ -96,16 +96,18 @@ test.describe(`Result Publication (SU-14), batch ${BATCH_YEAR}, semester ${SEMES
     await publications.openCycle(cycle);
     await publications.dateBox(cycle).fill(FUTURE_PUBLICATION_DATE);
 
-    onceConfirm(publications.page, (dialog) => {
+    const cancelled = onceConfirm(publications.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
-      void dialog.dismiss();
+      return dialog.dismiss();
     });
     await publications.yearButton(other.year).click();
+    await cancelled;
     await expect(publications.heading).toHaveText(`Examination year ${cycle.year}`);
     await expect(publications.dateBox(cycle)).toHaveValue(FUTURE_PUBLICATION_DATE);
 
-    onceConfirm(publications.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(publications.page, (dialog) => dialog.accept());
     await publications.yearButton(other.year).click();
+    await accepted;
     await expect(publications.heading).toHaveText(`Examination year ${other.year}`);
     await publications.showYear(cycle.year);
     await publications.expectRow(cycle, true, date, PUBLICATION_STATUS.live);

@@ -32,12 +32,15 @@ const CIA2 = internalTestByCode('CIA2');
 const MODEL = internalTestByCode('MODEL');
 const cia1 = internalTestTimetable(CIA1, SEMESTER);
 const [firstCse, secondCse] = internalTestTimetableOf(CIA1, 'CSE', SEMESTER) as [TestPaperEntry, TestPaperEntry];
+/** Where the batch is now: only its own semester's option reads "(current)". */
+let batchSemester: number | null = null;
 
 test.describe(`Internal Test Timetable (EP-08), batch ${BATCH_YEAR}, semester ${SEMESTER} (${semesterOptionLabel(cycle)})`, () => {
   test.describe.configure({ mode: 'serial' });
 
   test.beforeAll(async ({ sharedPage }) => {
     const at = await currentBatchSemester(sharedPage);
+    batchSemester = at;
     // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
     test.skip(at === null || at < SEMESTER, `batch ${BATCH_YEAR} is not in semester ${SEMESTER} yet (current: ${at ?? 'none'})`);
     // The papers are the subjects of each branch's semester; the tests come from Internal Test Settings.
@@ -62,7 +65,7 @@ test.describe(`Internal Test Timetable (EP-08), batch ${BATCH_YEAR}, semester ${
   test('the grid shows both branches against the paper numbers, with the semester it is for', async ({ sharedPage }) => {
     const tt = new InternalTestTimetablePage(sharedPage);
     await tt.openTest(SEMESTER, CIA1);
-    await expect(tt.cycleSelect.locator('option:checked')).toHaveText(`${semesterOptionLabel(cycle)} (current)`);
+    await expect(tt.cycleSelect.locator('option:checked')).toHaveText(`${semesterOptionLabel(cycle)}${batchSemester === SEMESTER ? ' (current)' : ''}`);
     await expect(tt.batchSelect).toHaveValue(String(BATCH_YEAR));
     await expect(tt.page.getByText(`Semester ${SEMESTER} papers of batch ${BATCH_YEAR}. Days that are Sundays or holidays are flagged.`)).toBeVisible();
     await expect(tt.grid.getByRole('rowheader')).toHaveText([BRANCH_NAME.CSE, BRANCH_NAME.ECE]);
@@ -132,16 +135,18 @@ test.describe(`Internal Test Timetable (EP-08), batch ${BATCH_YEAR}, semester ${
     await expect(tt.fillDatesButton).toBeDisabled();
     await tt.startDateInput.fill(friday);
 
-    onceConfirm(tt.page, (d) => {
+    const cancelled = onceConfirm(tt.page, (d) => {
       expect(d.message()).toBe('Replace the dates already set for these papers?');
-      void d.dismiss();
+      return d.dismiss();
     });
     await tt.fillDatesButton.click();
+    await cancelled;
     await expect(tt.dateBox(firstCse)).toHaveValue(firstCse.date);
     await expect(tt.status).toHaveCount(0);
 
-    onceConfirm(tt.page, (d) => void d.accept());
+    const accepted = onceConfirm(tt.page, (d) => d.accept());
     await tt.fillDatesButton.click();
+    await accepted;
     await expect(tt.status).toHaveText('EDITING');
     for (const e of cia1) {
       await expect(tt.dateBox(e)).toHaveValue(expected[e.paperNo - 1] as string);
@@ -158,16 +163,18 @@ test.describe(`Internal Test Timetable (EP-08), batch ${BATCH_YEAR}, semester ${
     await tt.sessionSelect(firstCse).selectOption('AFTERNOON');
     const cia2 = await tt.testValue(CIA2);
 
-    onceConfirm(tt.page, (d) => {
+    const cancelled = onceConfirm(tt.page, (d) => {
       expect(d.message()).toBe('Discard your unsaved changes?');
-      void d.dismiss();
+      return d.dismiss();
     });
     await tt.testSelect.selectOption(cia2);
+    await cancelled;
     await expect(tt.sessionSelect(firstCse)).toHaveValue('AFTERNOON');
     await expect(tt.status).toHaveText('EDITING');
 
-    onceConfirm(tt.page, (d) => void d.accept());
+    const accepted = onceConfirm(tt.page, (d) => d.accept());
     await tt.testSelect.selectOption(cia2);
+    await accepted;
     await expect(tt.printHeading).toContainText(`${CIA2.name} timetable`);
     await expect(tt.status).toHaveCount(0);
 
@@ -179,18 +186,20 @@ test.describe(`Internal Test Timetable (EP-08), batch ${BATCH_YEAR}, semester ${
     const tt = new InternalTestTimetablePage(sharedPage);
     const model = internalTestTimetable(MODEL, SEMESTER);
     await tt.openTest(SEMESTER, MODEL);
-    onceConfirm(tt.page, (d) => {
+    const cancelled = onceConfirm(tt.page, (d) => {
       expect(d.message()).toBe('Clear every date and session shown?');
-      void d.dismiss();
+      return d.dismiss();
     });
     await tt.clearButton.click();
+    await cancelled;
     await tt.openTest(SEMESTER, MODEL);
     await tt.expectEntries(model, SEMESTER);
 
     try {
-      onceConfirm(tt.page, (d) => void d.accept());
+      const accepted = onceConfirm(tt.page, (d) => d.accept());
       const cleared = tt.page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/api/internal-test-timetable'));
       await tt.clearButton.click();
+      await accepted;
       expect((await cleared).ok()).toBe(true);
       for (const e of model) {
         await expect(tt.dateBox(e)).toHaveValue('');

@@ -94,16 +94,18 @@ test.describe(`Non-Letter Grade Classes (SU-04), batch ${BATCH_YEAR}`, () => {
     await grades.select(distinction!.code);
     await grades.description.fill('UNSAVED TEXT');
 
-    onceConfirm(grades.page, (dialog) => {
+    const cancelled = onceConfirm(grades.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
-      void dialog.dismiss();
+      return dialog.dismiss();
     });
     await grades.row(second!.code).getByRole('button', { name: second!.code, exact: true }).click();
+    await cancelled;
     await expect(grades.code).toHaveValue(distinction!.code);
     await expect(grades.description).toHaveValue('UNSAVED TEXT');
 
-    onceConfirm(grades.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(grades.page, (dialog) => dialog.accept());
     await grades.row(second!.code).getByRole('button', { name: second!.code, exact: true }).click();
+    await accepted;
     await grades.expectForm(second!);
     await grades.select(distinction!.code);
     await grades.expectForm(distinction!);
@@ -130,11 +132,12 @@ test.describe(`Non-Letter Grade Classes (SU-04), batch ${BATCH_YEAR}`, () => {
 
       // Delete: saying no keeps it, saying yes removes it.
       await grades.select(temporary.code);
-      onceConfirm(grades.page, (dialog) => {
+      const cancelled = onceConfirm(grades.page, (dialog) => {
         expect(dialog.message()).toContain('TEMPORARY EDITED');
-        void dialog.dismiss();
+        return dialog.dismiss();
       });
       await grades.deleteButton.click();
+      await cancelled;
       await expect(grades.row(temporary.code)).toHaveCount(1);
       await grades.deleteSelected();
       await expect(grades.row(temporary.code)).toHaveCount(0);

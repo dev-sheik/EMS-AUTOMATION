@@ -78,8 +78,9 @@ export class StudentsPage extends BasePage {
 
   async open(): Promise<void> {
     await this.goto();
+    // A page still blank has no "Loading…" either, and the dev server can take longer than 5 s to serve it.
+    await expect(this.newStudentButton).toBeVisible({ timeout: 20_000 });
     await expect(this.page.getByText('Loading…')).toHaveCount(0);
-    await expect(this.newStudentButton).toBeVisible();
   }
 
   async hasYear(year: number): Promise<boolean> {
@@ -94,6 +95,8 @@ export class StudentsPage extends BasePage {
     await this.branchSelect.selectOption(value as string);
     await this.statusFilter.selectOption('');
     await this.searchBox.fill('');
+    // The list is empty while it loads: a student looked up now would seem to be missing and be added again.
+    await expect(this.page.getByText('Loading…')).toHaveCount(0);
   }
 
   /** The student's row in the list. */
@@ -158,8 +161,9 @@ export class StudentsPage extends BasePage {
   }
 
   async deleteSelected(): Promise<void> {
-    onceConfirm(this.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(this.page, (dialog) => dialog.accept());
     await this.deleteButton.click();
+    await accepted;
   }
 
   /* ---------- import dialog ---------- */

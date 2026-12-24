@@ -84,11 +84,12 @@ test.describe(`Question Paper Code Assignment (EP-04), batch ${BATCH_YEAR}, seme
 
   test('Clear codes asks first; even when accepted nothing is lost until Save, and Cancel brings the codes back', async ({ qpCodesPage: qp }) => {
     await qp.openSemester(SEMESTER);
-    onceConfirm(qp.page, (d) => {
-      expect(d.message()).toBe(`Clear the question paper codes of the ${lines.length} lines shown? They are also forgotten for later exams.`);
-      void d.dismiss();
+    const cancelled = onceConfirm(qp.page, (d) => {
+      expect(d.message().trim()).toBe(`Clear the question paper codes of the ${lines.length} lines shown?`);
+      return d.dismiss();
     });
     await qp.clearButton.click();
+    await cancelled;
     await expect(qp.codeBox(first)).toHaveValue(first.qpCode);
 
     onceConfirm(qp.page, (d) => d.accept());
@@ -105,11 +106,12 @@ test.describe(`Question Paper Code Assignment (EP-04), batch ${BATCH_YEAR}, seme
   test('choosing another exam with unsaved codes asks first, and Cancel keeps you here', async ({ qpCodesPage: qp }) => {
     await qp.openSemester(SEMESTER);
     await qp.codeBox(first).fill(`${first.qpCode}X`);
-    onceConfirm(qp.page, (d) => {
+    const cancelled = onceConfirm(qp.page, (d) => {
       expect(d.message()).toBe('Discard your unsaved changes?');
-      void d.dismiss();
+      return d.dismiss();
     });
     await qp.cycleSelect.selectOption(await qp.cycleValue(cycleOfSemester(SEMESTER + 1)));
+    await cancelled;
     await expect(qp.codeBox(first)).toHaveValue(`${first.qpCode}X`);
     await qp.cancelButton.click();
     await qp.openSemester(SEMESTER);

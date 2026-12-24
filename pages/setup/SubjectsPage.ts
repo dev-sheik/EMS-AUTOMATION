@@ -87,8 +87,9 @@ export class SubjectsPage extends BasePage {
 
   async open(): Promise<void> {
     await this.goto();
+    // A page still blank has no "Loading…" either, and the dev server can take longer than 5 s to serve it.
+    await expect(this.newSubjectButton).toBeVisible({ timeout: 20_000 });
     await expect(this.page.getByText('Loading…')).toHaveCount(0);
-    await expect(this.newSubjectButton).toBeVisible();
   }
 
   async hasYear(year: number): Promise<boolean> {
@@ -173,8 +174,9 @@ export class SubjectsPage extends BasePage {
 
   /** Deletes the subject now open, accepting the confirmation. */
   async deleteSelected(): Promise<void> {
-    onceConfirm(this.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(this.page, (dialog) => dialog.accept());
     await this.deleteButton.click();
+    await accepted;
   }
 
   /** Removes leftover clones (codes ending -COPY) of a branch, for example after a run that stopped half way. */

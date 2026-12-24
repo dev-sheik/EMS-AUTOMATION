@@ -108,8 +108,9 @@ test.describe(`Programmes & Branches (SU-01), batch ${year}`, () => {
     await programmesPage.selectBatch(year);
 
     await programmesPage.levelButton(level.name).click();
-    onceConfirm(page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(page, (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await accepted;
     await programmesPage.expectRefusal('cannot be deleted while it has categories or branches under it');
     await expect(programmesPage.levelButton(level.name)).toBeVisible();
   });

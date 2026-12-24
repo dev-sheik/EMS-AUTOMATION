@@ -133,16 +133,18 @@ test.describe(`Holidays (SU-11), batch ${BATCH_YEAR}, year ${year}`, () => {
     await holidays.select(gandhi.date);
     await holidays.nature.fill('Unsaved text');
 
-    onceConfirm(holidays.page, (dialog) => {
+    const cancelled = onceConfirm(holidays.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
-      void dialog.dismiss();
+      return dialog.dismiss();
     });
     await holidays.dateButton(annualDay.date).click();
+    await cancelled;
     await expect(holidays.date).toHaveValue(gandhi.date);
     await expect(holidays.nature).toHaveValue('Unsaved text');
 
-    onceConfirm(holidays.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(holidays.page, (dialog) => dialog.accept());
     await holidays.dateButton(annualDay.date).click();
+    await accepted;
     await expect(holidays.date).toHaveValue(annualDay.date);
     await holidays.select(gandhi.date);
     await holidays.expectForm(gandhi);
@@ -174,11 +176,12 @@ test.describe(`Holidays (SU-11), batch ${BATCH_YEAR}, year ${year}`, () => {
       await holidays.expectForm(edited);
 
       // Delete: saying no keeps it, saying yes removes it.
-      onceConfirm(holidays.page, (dialog) => {
+      const cancelled = onceConfirm(holidays.page, (dialog) => {
         expect(dialog.message()).toBe(`Delete the holiday on ${displayDate(temporary.date)}? This cannot be undone.`);
-        void dialog.dismiss();
+        return dialog.dismiss();
       });
       await holidays.deleteButton.click();
+      await cancelled;
       await expect(holidays.row(temporary.date)).toHaveCount(1);
       await holidays.deleteSelected();
       await expect(holidays.row(temporary.date)).toHaveCount(0);

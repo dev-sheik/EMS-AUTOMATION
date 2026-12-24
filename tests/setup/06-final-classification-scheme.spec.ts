@@ -130,16 +130,18 @@ test.describe(`Final Classification Scheme (SU-06), batch ${BATCH_YEAR}`, () => 
     await scale.select(scheme.effectiveFrom);
     await scale.cell(FIRST, 0).fill('Unsaved text');
 
-    onceConfirm(scale.page, (dialog) => {
+    const cancelled = onceConfirm(scale.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
-      void dialog.dismiss();
+      return dialog.dismiss();
     });
     await scale.newButton.click();
+    await cancelled;
     await expect(scale.batchYear).toHaveValue(String(scheme.effectiveFrom));
     await expect(scale.cell(FIRST, 0)).toHaveValue('Unsaved text');
 
-    onceConfirm(scale.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(scale.page, (dialog) => dialog.accept());
     await scale.newButton.click();
+    await accepted;
     await expect(scale.batchYear).toHaveValue('');
     await scale.select(scheme.effectiveFrom);
     await scale.expectBands(scheme.bands);
@@ -171,11 +173,12 @@ test.describe(`Final Classification Scheme (SU-06), batch ${BATCH_YEAR}`, () => 
       await scale.expectBands([{ ...bands[0]!, Grade: 'PP' }, { ...bands[1]!, [FIRST]: 'Not classified' }]);
 
       // Delete: saying no keeps it, saying yes removes it.
-      onceConfirm(scale.page, (dialog) => {
+      const cancelled = onceConfirm(scale.page, (dialog) => {
         expect(dialog.message()).toContain(`${year} batch`);
-        void dialog.dismiss();
+        return dialog.dismiss();
       });
       await scale.deleteButton.click();
+      await cancelled;
       await expect(scale.row(year)).toHaveCount(1);
       await scale.deleteSelected();
       await expect(scale.row(year)).toHaveCount(0);

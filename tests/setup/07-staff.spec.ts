@@ -158,16 +158,18 @@ test.describe(`Staff (SU-07), batch ${BATCH_YEAR}`, () => {
     await staff.field('designation').fill('Unsaved text');
     await staff.find('');
 
-    onceConfirm(staff.page, (dialog) => {
+    const cancelled = onceConfirm(staff.page, (dialog) => {
       expect(dialog.message()).toBe('Discard your unsaved changes?');
-      void dialog.dismiss();
+      return dialog.dismiss();
     });
     await staff.staffButton(second.name).click();
+    await cancelled;
     await expect(staff.field('name')).toHaveValue(first.name);
     await expect(staff.field('designation')).toHaveValue('Unsaved text');
 
-    onceConfirm(staff.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(staff.page, (dialog) => dialog.accept());
     await staff.staffButton(second.name).click();
+    await accepted;
     await expect(staff.field('name')).toHaveValue(second.name);
     await staff.select(first.name);
     await expect(staff.field('designation')).toHaveValue(first.designation);
@@ -202,11 +204,12 @@ test.describe(`Staff (SU-07), batch ${BATCH_YEAR}`, () => {
       await expect(staff.row(temporary.name)).toContainText('(relieved)');
 
       // Delete: saying no keeps the member, saying yes removes them.
-      onceConfirm(staff.page, (dialog) => {
+      const cancelled = onceConfirm(staff.page, (dialog) => {
         expect(dialog.message()).toContain(temporary.name);
-        void dialog.dismiss();
+        return dialog.dismiss();
       });
       await staff.deleteButton.click();
+      await cancelled;
       await expect(staff.row(temporary.name)).toHaveCount(1);
       await staff.deleteSelected();
       await expect(staff.row(temporary.name)).toHaveCount(0);

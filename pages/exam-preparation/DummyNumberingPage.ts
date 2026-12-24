@@ -105,13 +105,15 @@ export class DummyNumberingPage extends PaperScreenPage {
 
   /** Clicks Ordered / Random shuffle / Sequence shuffle; answers "Number it again?" with `again` when it is asked. */
   async assign(button: Locator, again?: boolean): Promise<void> {
-    if (again !== undefined) {
-      onceConfirm(this.page, (d) => {
-        expect(d.message()).toBe('This paper already has dummy numbers. Number it again?');
-        void (again ? d.accept() : d.dismiss());
-      });
-    }
+    const answered =
+      again === undefined
+        ? undefined
+        : onceConfirm(this.page, (d) => {
+            expect(d.message()).toBe('This paper already has dummy numbers. Number it again?');
+            return again ? d.accept() : d.dismiss();
+          });
     await button.click();
+    await answered;
     if (again !== undefined) await expect(this.page.getByRole('alertdialog', { name: 'Confirm' })).toHaveCount(0);
   }
 
@@ -125,11 +127,12 @@ export class DummyNumberingPage extends PaperScreenPage {
   /** Clears the chosen paper's numbers, accepting the "Clear the dummy numbers of ...?" prompt. */
   async clear(qpCode: string): Promise<void> {
     const cleared = this.page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/api/dummy-numbering'));
-    onceConfirm(this.page, (d) => {
+    const accepted = onceConfirm(this.page, (d) => {
       expect(d.message()).toBe(`Clear the dummy numbers of ${qpCode}?`);
-      void d.accept();
+      return d.accept();
     });
     await this.clearButton.click();
+    await accepted;
     expect((await cleared).ok(), 'dummy numbers must clear').toBe(true);
   }
 

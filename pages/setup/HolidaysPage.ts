@@ -121,8 +121,9 @@ export class HolidaysPage extends BasePage {
   }
 
   async deleteSelected(): Promise<void> {
-    onceConfirm(this.page, (dialog) => void dialog.accept());
+    const accepted = onceConfirm(this.page, (dialog) => dialog.accept());
     await this.deleteButton.click();
+    await accepted;
   }
 
   async removeIfPresent(iso: string): Promise<void> {
@@ -145,12 +146,13 @@ export class HolidaysPage extends BasePage {
   }
 
   async addAllSundays(): Promise<void> {
-    onceConfirm(this.page, (dialog) => {
+    const accepted = onceConfirm(this.page, (dialog) => {
       expect(dialog.message()).toBe(`Add every Sunday of ${HOLIDAY_YEAR} as a full-day holiday? Dates that already have a holiday are left alone.`);
-      void dialog.accept();
+      return dialog.accept();
     });
     const added = this.page.waitForResponse((r) => r.url().includes('/api/holidays/sundays') && r.request().method() === 'POST');
     await this.clickMenuItem('Add all Sundays');
+    await accepted;
     expect((await added).ok(), 'Add all Sundays succeeded').toBe(true);
   }
 
