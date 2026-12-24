@@ -158,6 +158,34 @@ export class TheoryMarkEntryPage extends BasePage {
     expect(await this.isLocked(), `${sheet.qpCode} ${sheet.from}–${sheet.to} must be uploaded and locked`).toBe(true);
   }
 
+  /* ---------- unlocking (RS-05-R9: only with a written reason) ---------- */
+
+  get unlockButton(): Locator {
+    return this.region.getByRole('button', { name: 'Unlock', exact: true });
+  }
+
+  get reasonBox(): Locator {
+    return this.page.locator('#tm-reason');
+  }
+
+  get unlockMarksButton(): Locator {
+    return this.region.getByRole('button', { name: 'Unlock marks', exact: true });
+  }
+
+  get saveButton(): Locator {
+    return this.region.getByRole('button', { name: 'Save', exact: true });
+  }
+
+  /** Unlocks the uploaded sheet on screen with a reason; the screen then says it is unlocked. */
+  async unlock(reason: string): Promise<void> {
+    await this.unlockButton.click();
+    await this.reasonBox.fill(reason);
+    const done = this.page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/theory-marks\/\d+\/unlock/.test(r.url()));
+    await this.unlockMarksButton.click();
+    const response = await done;
+    if (!response.ok()) throw new Error(`Unlocking was refused: ${await response.text()}`);
+  }
+
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
 
   /**

@@ -50,17 +50,17 @@ export const SPEC_TO_LOGIC = {
   'tests/exam-preparation/12-end-semester-attendance.spec.ts': ['exam-preparation', 'end-semester-attendance', 'EP-13'],
   'tests/exam-preparation/13-dummy-numbering.spec.ts': ['exam-preparation', 'dummy-numbering', 'EP-14'],
   'tests/exam-preparation/14-internal-marks-processing.spec.ts': ['exam-preparation', 'internal-marks-processing', 'EP-15'],
-  'tests/results/01-mark-entry.spec.ts': ['results', 'mark-entry', 'RS-04'],
-  'tests/results/02-moderation.spec.ts': ['results', 'moderation', 'RS-01'],
-  'tests/results/03-individual-mark-entry.spec.ts': ['results', 'individual-mark-entry', 'RS-02'],
-  'tests/results/04-consolidated-grade-sheet.spec.ts': ['results', 'consolidated-grade-sheet', 'RS-03'],
+  'tests/results/01-theory-mark-entry.spec.ts': ['results', 'theory-mark-entry', 'RS-05'],
+  'tests/results/02-practical-mark-entry.spec.ts': ['results', 'practical-mark-entry', 'RS-06'],
+  'tests/results/03-final-mark-review.spec.ts': ['results', 'mark-entry', 'RS-04'],
+  'tests/results/04-moderation.spec.ts': ['results', 'moderation', 'RS-01'],
+  'tests/results/05-individual-mark-entry.spec.ts': ['results', 'individual-mark-entry', 'RS-02'],
+  'tests/results/06-consolidated-grade-sheet.spec.ts': ['results', 'consolidated-grade-sheet', 'RS-03'],
   'tests/reports/01-student-strength-abstract.spec.ts': ['reports', 'student-strength-abstract', 'RP-01'],
 };
 
 /** Modules the automation exercises without a spec of their own (full flow, page objects only). */
 export const FLOW_ONLY_LOGIC = [
-  ['results', 'theory-mark-entry', 'RS-05', 'pages/results/TheoryMarkEntryPage.ts'],
-  ['results', 'practical-mark-entry', 'RS-06', 'pages/results/PracticalMarkEntryPage.ts'],
   ['exam-preparation', 'qp-template', 'EP-16', '(default template only, via Theory Mark Entry)'],
   ['setup', 'academic-masters', 'SU-17', 'pages/setup/EntitySettingPage.ts'],
 ];

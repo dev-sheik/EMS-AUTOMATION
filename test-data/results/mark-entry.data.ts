@@ -185,3 +185,11 @@ export const otherValidVal = (line: MarkLine): number => {
   const val = line.val === 'AB' ? line.subject.externalMin : line.val;
   return val >= line.subject.externalMax ? val - 1 : val + 1;
 };
+
+/** Final Mark Review's wording, for its module spec (tests/results/03-final-mark-review.spec.ts). */
+export const FINAL_REVIEW_TEXT = {
+  published: 'The results of this exam cycle are published, so these marks can no longer change.',
+  /** Update's hover text while nothing shown can be finalized (RS-04-R4, R5). */
+  nothingToFinalize: 'Nothing to finalize: every result shown is finalized or still waiting for marks',
+  publishedTitle: 'The results of this exam cycle are published',
+} as const;

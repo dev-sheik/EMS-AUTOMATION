@@ -180,3 +180,38 @@ export const EXTERNAL_MARKS_TEXT = {
   /** Practical: "The results of this cycle are published, so these marks can no longer be changed." */
   practicalPublished: 'The results of this cycle are published',
 } as const;
+
+/* ---------- the module specs (tests/results/01-theory-mark-entry, 02-practical-mark-entry) ---------- */
+
+/**
+ * The reason typed when the specs unlock the supplementary exam's uploaded theory sheet to try the refusals (rule
+ * RS-05-R9: an unlock needs a written reason). The same marks are uploaded again afterwards, so only the audit trail
+ * records the visit.
+ */
+export const UNLOCK_REASON = 'Automation check of the mark entry refusals; the same marks are uploaded again';
+
+/** The shortest reason the app accepts is 5 characters: one less keeps "Unlock marks" disabled. */
+export const TOO_SHORT_REASON = 'Chk.';
+
+/** The app's wording on Theory / Practical Mark Entry for the refusals the specs try. */
+export const MARK_ENTRY_REFUSALS = {
+  /** A question mark above its maximum (RS-05-R6): "<question>: <mark> is more than its <max> marks". */
+  overQuestionMax: (question: string, mark: number, max: number) => `${question}: ${mark} is more than its ${max} marks`,
+  /** The banner above the sheet while any script is wrong: nothing can be saved. */
+  needsCorrecting: (scripts: number) => `${scripts} script${scripts === 1 ? '' : 's'} need correcting before the marks can be saved.`,
+  /** An either/or question: the other choice's cell is closed while one choice has a mark (RS-05-R6). */
+  closedChoice: (dummyNo: number, question: string, markedChoice: string) => `Dummy number ${dummyNo}, question ${question} (closed: ${markedChoice} has a mark)`,
+  sameExaminer: 'The examiner and the chief examiner must be different people.',
+  futureDate: 'The date of valuation is in the future.',
+  unlockReasonLabel: 'Reason for unlocking (at least 5 characters)',
+  unlocked: 'Unlocked. Correct the marks, then upload them again.',
+  theoryPublishedFull: 'The results of this exam cycle are published, so its marks can no longer be entered or changed.',
+  practicalPublishedFull: 'The results of this cycle are published, so these marks can no longer be changed.',
+} as const;
+
+/** The day after today (yyyy-mm-dd), for the "valuation date in the future" refusal. */
+export function tomorrow(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return d.toLocaleDateString('en-CA');
+}
