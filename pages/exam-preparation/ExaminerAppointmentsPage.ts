@@ -108,6 +108,12 @@ export class ExaminerAppointmentsPage extends BasePage {
     await expect(this.page.getByText('Loading…')).toHaveCount(0);
   }
 
+  /** Is a cycle on the screen's list yet (the supplementary cycle is added only after semester 8's results)? Opens the screen. */
+  async hasCycle(cycle: ExamCycleData): Promise<boolean> {
+    await this.open();
+    return (await this.cycleSelect.locator('option', { hasText: new RegExp(`^${escape(cycleOptionLabel(cycle))}( \\(current\\))?$`) }).count()) === 1;
+  }
+
   async openSemester(semesterNo: number): Promise<void> {
     await this.open();
     await this.showCycle(cycleOfSemester(semesterNo));
@@ -218,6 +224,16 @@ export class ExaminerAppointmentsPage extends BasePage {
       await expect(this.sessionSelect(i)).toHaveValue(a.dates[i]?.session ?? 'FORENOON');
     }
     await expect(this.scriptsInput).toHaveValue(String(a.scripts));
+  }
+
+  /** Every valuation date box of the form. */
+  get dateInputs(): Locator {
+    return this.page.getByLabel(/^Appointment date \d+$/);
+  }
+
+  /** Presses Save without expecting it to succeed (refusal tests check the message themselves). */
+  async clickSave(): Promise<void> {
+    await this.saveButton.click();
   }
 
   async save(): Promise<void> {

@@ -5,6 +5,8 @@ import {
   ExamSessionData,
   ExpectedSeating,
   PATTERN_LABEL,
+  type PlanHall,
+  type PlanSeat,
   SEATING_PLAN,
   SeatingPlanSettings,
   expectedSessionSeating,
@@ -17,10 +19,7 @@ import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** What the screen's own calls return (the parts the checks read). */
-interface ScreenHall {
-  id: number;
-  name: string;
-}
+type ScreenHall = PlanHall;
 interface SourceStudent {
   studentId: number;
   registerNo: string;
@@ -190,6 +189,31 @@ export class SeatingPlansReportsPage extends BasePage {
     return this.lastSource;
   }
 
+  /** The halls the screen knows, with their damaged seats (as loaded by the last open()). */
+  get halls(): readonly ScreenHall[] {
+    return this.screenHalls;
+  }
+
+  /** Whether the cycle is on the Exam cycle list (a semester the batch has not reached yet is not). Call after open(). */
+  async hasCycle(cycle: ExamCycleData): Promise<boolean> {
+    return (await this.cycleSelect.locator('option', { hasText: new RegExp(`^${escape(cycleOptionLabel(cycle))}( \\(current\\))?$`) }).count()) > 0;
+  }
+
+  /** The seats of the session's saved plan as loaded (none when there is no plan). */
+  get savedSeats(): readonly PlanSeat[] {
+    return this.source.plan?.allotments ?? [];
+  }
+
+  /** Everyone writing a paper in the loaded session (the students the screen must seat). */
+  get writerIds(): number[] {
+    return this.source.students.map((s) => s.studentId);
+  }
+
+  /** Whether the session's saved plan was locked when it was loaded. */
+  get savedLocked(): boolean {
+    return this.source.plan?.lockedAt != null;
+  }
+
   hallId(name: string): number {
     const hall = this.screenHalls.find((h) => h.name === name);
     if (!hall) throw new Error(`Hall ${name} is not on the screen; ensure the exam halls first`);
@@ -210,10 +234,32 @@ export class SeatingPlansReportsPage extends BasePage {
   async chooseHalls(names: readonly string[]): Promise<void> {
     await this.hallSelectionButton.click();
     await expect(this.hallDialog).toBeVisible();
+    await this.moveHallsIn(names);
+    await this.hallDialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(this.hallDialog).toHaveCount(0);
+  }
+
+  /** The dialog's right-hand list: the halls of the plan, in fill order (the left-hand list is the first one). */
+  get chosenHallsList(): Locator {
+    return this.hallDialog.getByRole('list').nth(1);
+  }
+
+  private async moveHallsIn(names: readonly string[]): Promise<void> {
     for (const name of names) {
       await this.hallDialog.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
       await this.hallDialog.getByRole('button', { name: 'Move selected halls into the plan' }).click();
     }
+  }
+
+  /** Takes every hall out of the plan and puts the named ones in instead (only on the screen; nothing is saved). */
+  async replaceHalls(names: readonly string[]): Promise<void> {
+    await this.hallSelectionButton.click();
+    await expect(this.hallDialog).toBeVisible();
+    const chosen = this.chosenHallsList.getByRole('checkbox');
+    for (const box of await chosen.all()) await box.check();
+    if ((await chosen.count()) > 0) await this.hallDialog.getByRole('button', { name: 'Remove selected halls from the plan' }).click();
+    await expect(chosen).toHaveCount(0);
+    await this.moveHallsIn(names);
     await this.hallDialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(this.hallDialog).toHaveCount(0);
   }
@@ -309,6 +355,51 @@ export class SeatingPlansReportsPage extends BasePage {
   async unlock(): Promise<void> {
     await this.unlockButton.click();
     await expect(this.status).toHaveText('SAVED');
+  }
+
+  /** Locks or unlocks the plan on screen, whichever is needed to reach `locked` (does nothing when it is already so). */
+  async setLock(locked: boolean): Promise<void> {
+    await expect(this.status).toHaveText(/^(SAVED|LOCKED)$/);
+    const isLocked = (await this.status.textContent()) === 'LOCKED';
+    if (isLocked === locked) return;
+    const answered = this.page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/seating-plans\/\d+\/(lock|unlock)$/.test(r.url()));
+    await (locked ? this.lockButton : this.unlockButton).click();
+    expect((await answered).ok(), `${locked ? 'Lock' : 'Unlock'} failed: ${await this.alert.allTextContents()}`).toBe(true);
+    await expect(this.status).toHaveText(locked ? 'LOCKED' : 'SAVED');
+  }
+
+  /** The warning over the galley that some students have no seat. */
+  get unseatedWarning(): Locator {
+    return this.galley.getByRole('alert');
+  }
+
+  /**
+   * Tries to save a plan that leaves students without a seat, never letting it through: if Save is enabled it is
+   * clicked, and any "Save anyway?" question is answered Cancel. Reports whether Save could be pressed, what the app
+   * asked, and whether a save request went out anyway.
+   */
+  async attemptSaveDeclining(): Promise<{ saveEnabled: boolean; question: string | null; saveSent: boolean }> {
+    if (!(await this.saveButton.isEnabled())) return { saveEnabled: false, question: null, saveSent: false };
+    let saveSent = false;
+    const watch = (r: { method(): string; url(): string }) => {
+      if (r.method() === 'PUT' && r.url().endsWith('/api/seating-plans')) saveSent = true;
+    };
+    this.page.on('request', watch);
+    try {
+      const confirm = this.page.getByRole('alertdialog', { name: 'Confirm' });
+      await this.saveButton.click();
+      const asked = await confirm.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true, () => false);
+      const question = asked ? ((await confirm.locator('p').first().textContent()) ?? '') : null;
+      if (asked) {
+        await confirm.getByRole('button', { name: 'Cancel' }).click();
+        await expect(confirm).toHaveCount(0);
+      }
+      // A save that went out would come back within the screen's load time; the status shows the outcome.
+      await expect(this.page.getByRole('button', { name: 'Saving…' })).toHaveCount(0);
+      return { saveEnabled: true, question, saveSent };
+    } finally {
+      this.page.off('request', watch);
+    }
   }
 
   /** Puts a plan back in the unlocked state after a test locked it (does nothing when it is not locked). */

@@ -1,7 +1,10 @@
 import { Download, Locator, Page, expect } from '@playwright/test';
 import ExcelJS from 'exceljs';
+import fs from 'fs';
+import path from 'path';
 import { BATCH2022, BranchCode, cycleOfSemester } from '../../test-data';
 import {
+  INTERNAL_MARKS_TEXT,
   InternalMarkCell,
   internalMarkCells,
   internalMarkColumns,
@@ -68,7 +71,7 @@ export class InternalMarksProcessingPage extends BasePage {
 
     this.grid = page.getByRole('table').filter({ has: page.getByRole('columnheader', { name: 'Register No.', exact: true }) });
     this.summary = page.getByText(/^\d+ students · \d+ subjects\. Enter a mark/);
-    this.noRoll = page.getByText('No nominal roll has been saved for this cycle, batch and branch yet. Build it under Exam Preparation → Nominal Roll first.');
+    this.noRoll = page.getByText(INTERNAL_MARKS_TEXT.noRoll, { exact: true });
 
     this.fileInput = page.getByLabel('Excel file', { exact: true });
     this.checkFileButton = button('Check file');
@@ -109,7 +112,8 @@ export class InternalMarksProcessingPage extends BasePage {
     await expect(option, `${BRANCH_NAME[branch]} must be offered`).toHaveCount(1);
     const value = (await option.getAttribute('value')) as string;
     if ((await this.branchSelect.inputValue()) !== value) await this.branchSelect.selectOption(value);
-    await expect(this.page.getByText('Loading…')).toHaveCount(0);
+    // A whole semester's grid can take a while after quick cycle / branch switches (once seen stuck past 5 s).
+    await expect(this.page.getByText('Loading…')).toHaveCount(0, { timeout: 20_000 });
     await expect(this.noRoll, `the semester ${semesterNo} nominal roll of ${branch} must be saved first`).toHaveCount(0);
     await expect(this.summary).toHaveText(this.summaryText(branch, semesterNo));
   }
@@ -175,6 +179,99 @@ export class InternalMarksProcessingPage extends BasePage {
     return file;
   }
 
+  /** Where the spec's workbooks go (test-data/generated, gitignored). */
+  static generatedFile(name: string): string {
+    const dir = path.resolve(__dirname, '../../test-data/generated');
+    fs.mkdirSync(dir, { recursive: true });
+    return path.join(dir, name);
+  }
+
+  /** Every row of a workbook's first sheet as cell texts (from column 1 to the sheet's last column). */
+  static async readFirstSheet(file: string): Promise<string[][]> {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile(file);
+    const sheet = workbook.worksheets[0] as ExcelJS.Worksheet;
+    const rows: string[][] = [];
+    sheet.eachRow((row) => rows.push(Array.from({ length: sheet.columnCount }, (_, i) => String(row.getCell(i + 1).text ?? '').trim())));
+    return rows;
+  }
+
+  /** Downloads a button's workbook into test-data/generated. */
+  async saveDownload(button: Locator, name: string): Promise<string> {
+    const file = InternalMarksProcessingPage.generatedFile(name);
+    await (await this.download(button)).saveAs(file);
+    return file;
+  }
+
+  /**
+   * Chooses a file in the import panel and presses "Check file" (dryRun) or "Import", then waits for the answer and its result line.
+   */
+  async importFile(file: string, dryRun: boolean): Promise<void> {
+    await this.openImport();
+    await this.fileInput.setInputFiles(file);
+    const done = this.page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/internal-marks/import'));
+    await (dryRun ? this.checkFileButton : this.runImportButton).click();
+    await done;
+    await expect(this.importResult).toBeVisible();
+  }
+
+  /** The value of a branch in the Programme / branch list. */
+  async branchValue(branch: BranchCode): Promise<string> {
+    const option = this.branchSelect.locator('option', { hasText: BRANCH_NAME[branch] });
+    await expect(option, `${BRANCH_NAME[branch]} must be offered`).toHaveCount(1);
+    return (await option.getAttribute('value')) as string;
+  }
+
+  /** Picks a value in one of the choice lists and waits for the grid of the new choice (or its empty text). */
+  private async choose(select: Locator, value: string): Promise<void> {
+    if ((await select.inputValue()) === value) return;
+    // The screen's first choice comes with the screen itself and fetches nothing; any other choice fetches its grid.
+    const fetched = this.page.waitForResponse((r) => r.request().method() === 'GET' && /\/api\/internal-marks\?/.test(r.url()), { timeout: 5_000 }).catch(() => null);
+    await select.selectOption(value);
+    await fetched;
+    await expect(this.page.getByText('Loading…')).toHaveCount(0);
+  }
+
+  /**
+   * EP-15-R1: looks for a choice the screen offers whose cycle, batch and branch have no saved nominal roll: batch 2022
+   * in a cycle outside its eight semesters, then every other batch in each cycle. Returns what it chose (the screen
+   * stays on it) or null when every choice offered has a roll.
+   */
+  async findChoiceWithoutRoll(): Promise<{ cycle: string; batch: string } | null> {
+    await this.open();
+    const options = (select: Locator) => select.locator('option').evaluateAll((os) => os.map((o) => ({ value: (o as HTMLOptionElement).value, label: (o.textContent ?? '').trim() })));
+    const cycles = await options(this.cycleSelect);
+    const batches = (await options(this.batchSelect)).filter((b) => b.value !== '');
+    const ownCycles = new Set(Array.from({ length: 8 }, (_, i) => semesterOptionLabel(cycleOfSemester(i + 1))));
+    const own = String(BATCH2022.year);
+    const candidates = [
+      ...cycles.filter((c) => !ownCycles.has(c.label.replace(/ \(current\)$/, ''))).map((c) => ({ cycle: c, batch: own })),
+      ...batches.filter((b) => b.value !== own).flatMap((b) => cycles.map((c) => ({ cycle: c, batch: b.value }))),
+    ];
+    for (const { cycle, batch } of candidates) {
+      if (!batches.some((b) => b.value === batch)) continue;
+      await this.choose(this.cycleSelect, cycle.value);
+      await this.choose(this.batchSelect, batch);
+      if (await this.noRoll.isVisible()) return { cycle: cycle.label, batch };
+    }
+    return null;
+  }
+
+  /**
+   * Puts one cell back to its mark when a test may have changed it, and checks it after a fresh visit. Returns whether
+   * it had to (the app saved a change it should have refused).
+   */
+  async restoreMark(semesterNo: number, branch: BranchCode, cell: Pick<InternalMarkCell, 'registerNo' | 'subject' | 'mark'>): Promise<boolean> {
+    await this.openGrid(semesterNo, branch);
+    const box = this.cellBox(cell.registerNo, cell.subject.code);
+    if ((await box.inputValue()) === String(cell.mark)) return false;
+    await box.fill(String(cell.mark));
+    await this.save();
+    await this.openGrid(semesterNo, branch);
+    await expect(box, `${cell.registerNo} ${cell.subject.code} must be back to ${cell.mark}`).toHaveValue(String(cell.mark));
+    return true;
+  }
+
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
 
   /**
@@ -210,5 +307,11 @@ export class InternalMarksProcessingPage extends BasePage {
   /** Both branches' internal marks for a semester. */
   async ensureSemester(semesterNo: number): Promise<Record<string, EnsureResult>> {
     return { ...(await this.ensureBranch(semesterNo, 'CSE')), ...(await this.ensureBranch(semesterNo, 'ECE')) };
+  }
+
+  /** A branch's grid for a semester as one result: 'created' when any mark had to be typed, otherwise 'verified'. */
+  async ensureGrid(semesterNo: number, branch: BranchCode): Promise<EnsureResult> {
+    const cells = await this.ensureBranch(semesterNo, branch);
+    return Object.values(cells).includes('created') ? 'created' : 'verified';
   }
 }

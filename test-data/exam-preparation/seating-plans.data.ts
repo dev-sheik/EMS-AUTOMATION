@@ -36,8 +36,32 @@ export interface SeatingPlanSettings {
 
 export const SEATING_PLAN: SeatingPlanSettings = { pattern: 'AB_AB', arrangement: 'NONE', hallOrder: 'AS_SELECTED', halls: ['Hall A102'] };
 
+/**
+ * A throw-away hall far too small for any session (EP-09-R5): 2 x 2 seats, numbered down the columns (1, 2 | 3, 4),
+ * with seat 3 (row 1, column 2) damaged, so 3 usable seats (EP-09-R2) against the 10 students of a session. The Seating
+ * spec adds it through Exam Halls, only previews a plan in it (never saves one), and deletes it again.
+ */
+export const SHORT_HALL: HallData = {
+  name: 'Hall TMP SEAT', rows: 2, columns: 2, numberingOrder: 'Vertical', direction: 'Straight', occupants: 4, damaged: [{ row: 1, column: 2 }],
+};
+
+/** The plan of the data set with its halls swapped for the short hall (pattern, seed and hall order kept). */
+export const SHORT_PLAN: SeatingPlanSettings = { ...SEATING_PLAN, halls: [SHORT_HALL.name] };
+
+/** The screen's own words (SeatingPlansPage.tsx, seating-plans.service.ts). */
+export const SEATING_TEXT = {
+  locked: 'This plan is locked. Unlock it to change the seating.',
+  deletePrompt: 'Delete the saved plan for this session?',
+  /** The warning over the galley when the halls are too small. */
+  unseated: (count: number, short: number) => `${count} student(s) have no seat: the selected halls are ${short} seats short.`,
+  /** The question Save asks when some students have no seat (EP-09-R5 says such a plan must not be saved at all). */
+  saveAnyway: (count: number) => `${count} student(s) have no seat because the halls are too small. Save anyway?`,
+  serverLockedSave: 'This plan is locked. Unlock it before saving changes.',
+  serverLockedDelete: 'This plan is locked. Unlock it before deleting it.',
+} as const;
+
 const hallByName = (name: string): HallData => {
-  const hall = EXAM_HALLS.find((h) => h.name === name);
+  const hall = [...EXAM_HALLS, SHORT_HALL].find((h) => h.name === name);
   if (!hall) throw new Error(`No exam hall ${name} in the data set`);
   return hall;
 };
@@ -246,6 +270,63 @@ export const damagedSeatTitles = (hallName: string): string[] => {
     .filter((n): n is number => n !== null)
     .map((n) => `Seat ${n}: damaged`);
 };
+
+/* ---------- the confirmed rules, checked on a saved plan ---------- */
+
+/** One seat of a saved plan, as the screen loads it. */
+export interface PlanSeat {
+  hallId: number;
+  row: number;
+  column: number;
+  seatNo: number;
+  studentId: number;
+  paperKey: string;
+}
+
+/** A hall as the screen loads it (only what the checks read). */
+export interface PlanHall {
+  id: number;
+  name: string;
+  damagedSeats: readonly { row: number; column: number }[];
+}
+
+export interface SeatingRuleBreaks {
+  /** EP-09-R1: writers of the session with no seat. */
+  unseatedWriters: number[];
+  /** EP-09-R1: students given more than one seat. */
+  seatedTwice: number[];
+  /** EP-09-R1: seats given to more than one student ("hall seat N"). */
+  sharedSeats: string[];
+  /** EP-09-R2: damaged seats given to a student. */
+  damagedUsed: string[];
+  /** EP-09-R3: two students of the same paper next to each other on a row ("hall row r: columns c and c+1, paper"). */
+  samePaperNeighbours: string[];
+}
+
+/**
+ * What breaks EP-09-R1, R2 and R3 in a saved plan. "Side by side" is taken the way a hall superintendent sees it: two
+ * seated students in the same row of the same hall, in neighbouring columns.
+ */
+export function seatingRuleBreaks(seats: readonly PlanSeat[], halls: readonly PlanHall[], writerIds: readonly number[]): SeatingRuleBreaks {
+  const hallName = (id: number) => halls.find((h) => h.id === id)?.name ?? `hall ${id}`;
+  const count = <T>(items: T[]) => items.reduce((m, k) => m.set(k, (m.get(k) ?? 0) + 1), new Map<T, number>());
+  const repeated = <T>(items: T[]) => [...count(items)].filter(([, n]) => n > 1).map(([k]) => k);
+  const seatedIds = new Set(seats.map((s) => s.studentId));
+  const at = new Map(seats.map((s) => [`${s.hallId}:${s.row}:${s.column}`, s]));
+  return {
+    unseatedWriters: writerIds.filter((id) => !seatedIds.has(id)),
+    seatedTwice: repeated(seats.map((s) => s.studentId)),
+    sharedSeats: repeated(seats.map((s) => `${hallName(s.hallId)} seat ${s.seatNo}`)),
+    damagedUsed: seats
+      .filter((s) => halls.find((h) => h.id === s.hallId)?.damagedSeats.some((d) => d.row === s.row && d.column === s.column))
+      .map((s) => `${hallName(s.hallId)} seat ${s.seatNo}`),
+    samePaperNeighbours: seats
+      .filter((s) => at.get(`${s.hallId}:${s.row}:${s.column + 1}`)?.paperKey === s.paperKey)
+      .map((s) => `${hallName(s.hallId)} row ${s.row}: columns ${s.column} and ${s.column + 1}, ${s.paperKey}`),
+  };
+}
+
+export const NO_RULE_BREAKS: SeatingRuleBreaks = { unseatedWriters: [], seatedTwice: [], sharedSeats: [], damagedUsed: [], samePaperNeighbours: [] };
 
 /** dd-mm-yyyy (weekday), as the Examination date list shows an exam day. */
 export const examDayLabel = (date: string): string =>

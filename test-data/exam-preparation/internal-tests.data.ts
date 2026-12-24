@@ -205,3 +205,96 @@ export function internalMarkStudents(branch: BranchCode, semester: number): { st
     .map((l) => ({ student: l.student, registerNo: l.registerNo }))
     .sort((a, b) => a.registerNo.localeCompare(b.registerNo, undefined, { numeric: true }));
 }
+
+/* ---------- Internal Test Attendance spec (EP-12) ---------- */
+
+/** The screen's own wording (TestAttendancePage.tsx). */
+export const TEST_ATTENDANCE_TEXT = {
+  discardPrompt: 'Discard your unsaved changes?',
+  notTakenNote: '(attendance not taken yet; everyone shows as present)',
+  nobodyAbsent: 'Nobody is absent.',
+  notTakenCount: '–',
+} as const;
+
+/** A test the batch's plan never takes attendance at (the model examination): its sheets stay unsaved. */
+export const TEST_WITHOUT_ATTENDANCE: InternalTestData | undefined = INTERNAL_TESTS.find((t) => !t.hasAttendance);
+
+/**
+ * EP-12-R2: who writes a subject in an internal test, in register-number order: the students of the branch in that
+ * semester who are registered for it on the semester's roll. A regular (Common) subject is written by every student of
+ * the branch; an elective only by those who chose it, and in this data set nobody chose one (Auto leaves electives off
+ * and the plan adds none), so an elective's sheet should list nobody.
+ */
+export function testWriters(subject: SubjectData, semester: number): { student: StudentData; registerNo: string }[] {
+  return expectedRoll(subject.branch, semester)
+    .filter((line) => line.papers.includes(subject.code))
+    .map((line) => ({ student: line.student, registerNo: line.registerNo }))
+    .sort((a, b) => a.registerNo.localeCompare(b.registerNo, undefined, { numeric: true }));
+}
+
+/** EP-12-R1: the subjects of a branch's semester with no written internal test (laboratories, projects, internships). */
+export const subjectsWithoutTest = (branch: BranchCode, semester: number): SubjectData[] =>
+  subjectsOfSemester(branch, semester).filter((s) => s.category !== 'Theory');
+
+/** The first elective (Optional) subject with a written test in a semester, if the curriculum has one. */
+export const firstWrittenElective = (branch: BranchCode, semester: number): SubjectData | undefined =>
+  testPapers(branch, semester).find((s) => s.type === 'Optional');
+
+/* ---------- Internal Marks Processing spec (EP-15) ---------- */
+
+/** The screen's own wording (InternalMarksPage.tsx, internal-marks.service.ts, parseMarkText in the shared package). */
+export const INTERNAL_MARKS_TEXT = {
+  noRoll: 'No nominal roll has been saved for this cycle, batch and branch yet. Build it under Exam Preparation → Nominal Roll first.',
+  discardPrompt: 'Discard your unsaved changes?',
+  refused: 'That could not be done.',
+  notAMark: (typed: string) => `"${typed}" is not a mark. Enter a number, AB or AS.`,
+  aboveMax: (registerNo: string, code: string, mark: number, max: number) => `${registerNo} · ${code}: ${mark} is above the internal maximum of ${max}.`,
+  notRegistered: (registerNo: string, code: string) => `${registerNo} · ${code}: the student is not registered for this subject in this cycle.`,
+  /** The first line of an import's result ("2 rows read: 1 mark(s) to save, 0 unchanged, 1 error(s)."). */
+  importSummary: (rows: number, marks: number, unchanged: number, errors: number, committed: boolean) =>
+    `${rows} rows read: ${marks} mark(s) ${committed ? 'saved' : 'to save'}, ${unchanged} unchanged, ${errors} error(s).`,
+  importError: (row: number, message: string) => `Row ${row}: ${message}`,
+  /** Export Blank: the first row of the template. */
+  blankHeading: (subject: Pick<SubjectData, 'code' | 'internalMax'>) => `${subject.code} (max ${subject.internalMax})`,
+} as const;
+
+/**
+ * The semester the EP-15 spec works on. Semester 2 has both things it needs: an arrear column (Bharath Kumar re-sits
+ * CS1003, so the other CSE students are not registered for it, EP-15-R1) and a cell whose change has no side effect.
+ */
+export const INTERNAL_MARKS_SEMESTER = 2;
+
+/**
+ * The one cell the EP-15 spec types into: Naveen Kumar's EC2002 in semester 2. He was absent for its end-semester
+ * paper and the app left that result blank and unfinalized (known app gap, SKIP_ABSENTEE_AB_CHECK), so if the app
+ * wrongly saves a change here (EP-15-R7) and the spec puts the mark back, no finalized result is reopened by it.
+ */
+export function internalMarksProbe(): InternalMarkCell {
+  const cell = internalMarkCells('ECE', INTERNAL_MARKS_SEMESTER).find((c) => c.student.admissionNo === admissionNoOf('ECE', 3) && c.subject.code === 'EC2002');
+  if (!cell) throw new Error('Naveen Kumar EC2002 must be on the semester 2 roll');
+  return cell;
+}
+
+/** A different mark for a cell, still within its maximum: one less (or one more when it is 0). */
+export const otherMark = (cell: InternalMarkCell): number => (cell.mark > 0 ? cell.mark - 1 : 1);
+
+/** Texts that are no mark at all (EP-15-R2): a letter code, a negative number, a word. */
+export const NOT_A_MARK = ['X1', '-1', 'abc'] as const;
+
+/** The other two things a cell may hold besides a number (EP-15-R2): absent and shortage of attendance. */
+export const MARK_CODES = ['AB', 'AS'] as const;
+
+/** EP-15-R1: the (student, subject) pairs of a grid the student is not registered for: shown as cells with no box. */
+export function unregisteredCells(branch: BranchCode, semester: number): { registerNo: string; subject: SubjectData }[] {
+  const registered = new Set(internalMarkCells(branch, semester).map((c) => `${c.registerNo} ${c.subject.code}`));
+  return internalMarkStudents(branch, semester)
+    .flatMap((s) => internalMarkColumns(branch, semester).map((subject) => ({ registerNo: s.registerNo, subject })))
+    .filter((c) => !registered.has(`${c.registerNo} ${c.subject.code}`));
+}
+
+/** Workbooks the EP-15 spec writes (test-data/generated, gitignored). */
+export const INTERNAL_MARKS_FILES = {
+  blank: 'internal-marks-blank.xlsx',
+  oneWrongRow: 'internal-marks-one-wrong-row.xlsx',
+  notRegistered: 'internal-marks-not-registered.xlsx',
+} as const;

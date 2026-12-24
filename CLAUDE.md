@@ -225,16 +225,16 @@ Exam Preparation (`tests/exam-preparation`):
 | 02 | Exam Application Forms | done (6) |
 | 03 | Question Paper Code Assignment | done (8) |
 | 04 | Question Paper Setting / Receipts | done (13) |
-| 05 | Examiner Appointments | full flow only (page object + ensure; own spec is a stub) |
+| 05 | Examiner Appointments | done (11; the duplicate reference number test fails on purpose: wrong message, section 9) |
 | 06 | Exam Timetable | done (12) |
 | 07 | Internal Test Timetable | done (11) |
-| 08 | Seating Plans & Reports | full flow only (page object built; own spec is a stub) |
+| 08 | Seating Plans & Reports | done (9; halls-too-small fails on purpose: EP-09-R5, section 9; uses a temporary hall "Hall TMP SEAT", deleted afterwards) |
 | 09 | Practical Exam Schedules | **not covered** (stub page object and spec) |
 | 10 | Duty Allotments & Claims | **not covered** (stub page object and spec) |
-| 11 | Internal Test Attendance | full flow only (own spec is a stub) |
+| 11 | Internal Test Attendance | done (17; the elective sheet test fails on purpose: EP-12-R2, section 9) |
 | 12 | End Semester Attendance | done (8) |
 | 13 | Dummy Numbering | done (9) |
-| 14 | Internal Marks Processing | full flow only (own spec is a stub) |
+| 14 | Internal Marks Processing | done (10; the published-mark test fails on purpose: EP-15-R7, section 9; the no-roll test skips while every cycle offered has a roll) |
 
 Results (`tests/results`):
 
@@ -253,7 +253,7 @@ Reports (`tests/reports`):
 | --- | --- | --- |
 | 01 | Student Strength Abstract | done (5) |
 
-**Coverage (2026-12-24): 32 of the 34 menu modules.** 29 have their own spec (Results specs renumbered to the app menu order on 2026-12-24) (about 260 tests as written; the counts for Setup 01–12 are from real runs, which include tests generated in loops, the rest are tests written in the file). 4 are exercised only through the full flow ("full flow only": their own spec, with refusals and add/edit/delete, is still to be written). Practical Exam Schedules and Duty Allotments & Claims are not covered. Login smoke tests (`tests/smoke`, `tests/ui/login`) pass.
+**Coverage (2026-12-24): 32 of the 34 menu modules.** All 32 have their own spec (Results specs renumbered to the app menu order on 2026-12-24) (about 300 tests as written; the counts for Setup 01–12 are from real runs, which include tests generated in loops, the rest are tests written in the file). None is left "full flow only". Practical Exam Schedules and Duty Allotments & Claims are not covered. Login smoke tests (`tests/smoke`, `tests/ui/login`) pass.
 
 Full flow (`tests/full-flow/full-flow.spec.ts`): runs the whole Setup chain, then semesters 1–8 from `semesterSteps(n)` in `utils/flow/conductSemester.ts` (make the semester's cycle current → that semester's events, e.g. the semester-7 moves → its exam process, with the Student Strength Abstract report checked after each roll), then the end of the batch's life:
 - after semester 8's results: every consolidated grade sheet as the results stand (Divya Lakshmi still has CS7002, so she is warned and cannot be printed);
@@ -273,6 +273,11 @@ Not covered yet, to pick up later: Holidays "Print list" (it opens the browser p
 - (2026-12-18) Internal Test Timetable filtered subjects by the cycle year (trap 12): fixed by the devs on 2026-12-21.
 - (2026-12-23, main 5d09268) **An exam absentee never gets AB** (rules EP-13-R5, RS-04-R3a, confirmed by the owner: AB comes automatically from End Semester Attendance). The app leaves the result blank: no dummy number → no theory sheet row → Final Mark Review won't finalize → Individual Mark Entry refuses. Seen on Naveen Kumar (731222106002, EC2002, semester 2). **Skipped for now on the owner's instruction:** `SKIP_ABSENTEE_AB_CHECK` in `test-data/results/marks-plan.data.ts` accepts his blank, unfinalized result (Final Mark Review, Individual Mark Entry: "Not finalized") and drops his planned semester-3 arrear, because the app never carries a pending result forward. The app's consolidated grade sheet also ignores pending attempts, so his EC2002 counts as neither cleared nor not cleared and he stays "first attempt"; the expected grade sheet (`attemptsAt` in `grade-sheet.data.ts`) does the same while the switch is on. Set it to `false` once the app is fixed.
 - (2026-12-24, main 5d09268) **A supplementary candidate never gets a result** (rule SH-ARR-R6 / EP-15-R6, confirmed by the owner: an arrear's internal mark is carried over automatically). The app does not carry the CIA, and Internal Marks Processing offers semester cycles only, so the CIA can be neither carried nor entered; Final Mark Review cannot finalize a result without it. Seen on Divya Lakshmi (731222104004, CS7002, SUPPLEMENTARY JUN/JUL 2026: VAL 67 → ESE 40, CIA empty). The supplementary exam test **fails on purpose** (owner's choice) until the app is fixed; graduation cannot pass before that. Also note: in semesters 2–8 the flow still types arrear internal marks again on Internal Marks Processing, which the confirmed rule says nobody should have to do.
+- (2026-12-24, main 5d09268, seen in code) **Internal marks of a published cycle can still be changed** on Internal Marks Processing: nothing there checks publication. Rule EP-15-R7, confirmed by the owner: once published, internal marks are frozen until the results are unpublished. The Internal Marks Processing spec asserts the refusal and fails until fixed (it restores the mark if the app saves it).
+- (2026-12-24, main 5d09268) **Examiner Appointments: a duplicate reference number gets the wrong message** (EP-06-R5): "This examiner is already appointed for this subject." instead of "That reference number is already used in this cycle.". The save is refused; only the wording is wrong.
+- (2026-12-24) **Seating: halls too small** (EP-09-R5, confirmed): the screen shows only a count of unseated students (no names), and Save asks "Save anyway?" and then saves the incomplete plan; the server does not refuse it.
+- (2026-12-24) **Internal Test Attendance: an elective sheet lists every student of the branch** (EP-12-R2, confirmed): CS5004 shows 6, though nobody registered for it. The full flow saved attendance for all of them at the semester 5-7 electives.
+- (2026-12-24) Questions recorded in the business-logic app, not yet answered: a past cycle shows the subject's latest Q.P. code (CS1003 shows QPCS1003A2 on semester 1, EP-04-R1 DRAFT; the attendance spec accepts either); internal marks with too many decimals are rounded, not refused; MODEL (no attendance) is still offered on Internal Test Attendance.
 
 ## 10. When you finish a piece of work
 

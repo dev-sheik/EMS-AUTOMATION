@@ -1,5 +1,6 @@
-import { cycleOfSemester } from '../setup/exam-settings.data';
+import { ExamCycleData, cycleOfSemester } from '../setup/exam-settings.data';
 import { HOLIDAYS } from '../setup/holidays.data';
+import { INSTITUTION_SETTINGS } from '../setup/institution.data';
 import { BranchCode } from '../setup/programmes-branches.data';
 import { StaffData, staffByCode } from '../setup/staff.data';
 import { SubjectData } from '../setup/subjects.data';
@@ -141,3 +142,82 @@ export const EXAMINER_REFUSALS = {
   duplicateExaminer: 'This examiner is already appointed for this subject.',
   duplicateRef: 'That reference number is already used in this cycle.',
 } as const;
+
+/* ---------- the module's own spec (tests/exam-preparation/05-examiner-appointments.spec.ts) ---------- */
+
+/** The semester whose cycle the spec works in (its appointments are the plan's, only verified). */
+export const SPEC_SEMESTER = 1;
+
+/** How many valuation dates one appointment can have (EP-06-R3): the form shows exactly this many rows. */
+export const MAX_VALUATION_DATES = 5;
+
+/** The prompt the Delete button asks before removing an appointment. */
+export const removePrompt = (examiner: Pick<StaffData, 'name'>, subject: Pick<SubjectData, 'code'>): string =>
+  `Remove ${examiner.name} as examiner for ${subject.code}?`;
+
+/** The short name every reference number starts with (Institution Settings, "Short name of the institution"). */
+export const REF_INSTITUTION: string = (() => {
+  const details = INSTITUTION_SETTINGS.find((g) => g.group === 'Institution details');
+  return String(details?.values['Short name of the institution'] ?? '');
+})();
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The mode part of a reference number (EP-06-R5). */
+export const REF_MODE_CODE: Record<ExaminerModeLabel, string> = { Theory: 'THRY', Practical: 'PRAC', 'Theory and practical': 'THPR' };
+
+/**
+ * The reference number the screen proposes (EP-06-R5): <INST>/COE/<board>/<THRY|PRAC|THPR>/<year>/<nnn>, with SUPPL/
+ * before the year in a supplementary cycle. The board's short form depends on the subject's board, so any code is
+ * accepted there; the running number is three digits.
+ */
+export function refPattern(cycle: Pick<ExamCycleData, 'year' | 'term'>, mode: ExaminerModeLabel): RegExp {
+  const term = `${cycle.term === 'Supplementary' ? 'SUPPL/' : ''}${cycle.year}`;
+  return new RegExp(`^${escapeRe(REF_INSTITUTION)}/COE/[A-Z0-9]+/${REF_MODE_CODE[mode]}/${escapeRe(term)}/(\\d{3})$`);
+}
+
+/** The same reference number with the next running number: the one the screen must propose after it is used. */
+export const nextRef = (ref: string): string => {
+  const at = ref.lastIndexOf('/');
+  return `${ref.slice(0, at)}/${String(Number(ref.slice(at + 1)) + 1).padStart(3, '0')}`;
+};
+
+/** The plan's appointment for the subject the temporary appointment shares (its examiner, reference number, scripts). */
+export const planAppointmentOf = (semester: number): AppointmentData => {
+  const tmp = temporaryAppointment(semester);
+  return appointmentsOfSemester(semester).find((a) => a.subject.code === tmp.subject.code) as AppointmentData;
+};
+
+/**
+ * The temporary appointment after its edit: a valuation on the letter's own day (allowed, EP-06-R3) is added before
+ * the first, and a second session on the first valuation day; listed in date and session order, as the app keeps them.
+ */
+export function temporaryEdited(semester: number): AppointmentData {
+  const a = temporaryAppointment(semester);
+  const first = a.dates[0] as ValuationDateData;
+  return { ...a, scripts: Math.max(1, a.scripts - 1), dates: [{ date: a.letterDate, session: 'FORENOON' }, first, extraSession(a)] };
+}
+
+/** One day before a yyyy-mm-dd date. */
+export const dayBefore = (date: string): string => addDays(date, -1);
+
+/** The refused attempts, each a variant of the temporary appointment (nothing of them may be saved). */
+export function refusedAppointments(semester: number): {
+  /** A valuation date the day before the letter date (EP-06-R3). */
+  beforeLetter: AppointmentData;
+  /** The same date and session twice (EP-06-R3). */
+  sameDateTwice: AppointmentData;
+  /** The reference number of the plan's appointment of the same subject (EP-06-R5). */
+  usedRef: AppointmentData;
+  /** The plan's examiner of the subject a second time, under a fresh reference number (EP-06-R8). */
+  sameExaminer: AppointmentData;
+} {
+  const a = temporaryAppointment(semester);
+  const plan = planAppointmentOf(semester);
+  const first = a.dates[0] as ValuationDateData;
+  return {
+    beforeLetter: { ...a, dates: [{ date: dayBefore(a.letterDate), session: 'FORENOON' }] },
+    sameDateTwice: { ...a, dates: [first, { ...first }] },
+    usedRef: { ...a, refNo: plan.refNo },
+    sameExaminer: { ...plan, refNo: `COE/VAL/${cycleTag(cycleOfSemester(semester))}/DUP`, scripts: a.scripts },
+  };
+}
