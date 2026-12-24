@@ -172,7 +172,7 @@ Coding style: comments explain *why* in plain words; descriptive test titles wri
 
 ## 7. Traps already hit (read before debugging)
 
-0. **Confirmations are the app's own dialog now**, not `window.confirm`. `page.once('dialog')` sees nothing. Use `onceConfirm(page, d => ...)` from `utils/confirm.ts` BEFORE the click (`d.message()`, `d.accept()`, `d.dismiss()`). Validation refusals are now shown beside the field as `role=alert` lines (no "That could not be done." heading for field errors): assert them with `page.expectRefusal(text)` (BasePage). Required labels carry a "*" (e.g. "Semester no. *"), so exact `getByLabel` fails: use a regex or the id.
+0. **Confirmations are the app's own dialog now**, not `window.confirm`. `page.once('dialog')` sees nothing. Use `onceConfirm(page, d => ...)` from `utils/confirm.ts` BEFORE the click (`d.message()`, `d.accept()`, `d.dismiss()`). After a Cancel, return `d.dismiss()` from the handler and await the promise `onceConfirm` returns; a leftover click otherwise fails a later, unrelated test. Validation refusals are now shown beside the field as `role=alert` lines (no "That could not be done." heading for field errors): assert them with `page.expectRefusal(text)` (BasePage). Required labels carry a "*" (e.g. "Semester no. *"), so exact `getByLabel` fails: use a regex or the id.
 
 1. **Shared page keeps state between tests.** A search box or filter left over from the previous test hides rows. Start tests with `open()` (a fresh `goto`) or clear the filter. (Students status-filter bug.)
 2. **`locator.filter({ has: X })`: X is searched *inside* the row.** Build `X` from `page`, never from a parent locator that already scopes to the table, or it matches nothing. (Staff row locator.)
@@ -221,7 +221,7 @@ Exam Preparation (`tests/exam-preparation`):
 
 | # | Module | Status |
 | --- | --- | --- |
-| 01 | Nominal Roll | done (10) |
+| 01 | Nominal Roll | done (18; the past rolls of semesters 3-6 fail on purpose: EP-01-R7, section 9) |
 | 02 | Exam Application Forms | done (6) |
 | 03 | Question Paper Code Assignment | done (8) |
 | 04 | Question Paper Setting / Receipts | done (13) |
@@ -280,7 +280,7 @@ Not covered yet, to pick up later: Holidays "Print list" (it opens the browser p
 - (2026-12-24) Questions recorded in the business-logic app, not yet answered: a past cycle shows the subject's latest Q.P. code (CS1003 shows QPCS1003A2 on semester 1, EP-04-R1 DRAFT; the attendance spec accepts either); internal marks with too many decimals are rounded, not refused; MODEL (no attendance) is still offered on Internal Test Attendance.
 - (2026-12-24) **Practical Exam Schedules:** "Remove this sitting?" opens behind the modal sitting dialog and cannot be clicked (a user must press Esc first; the page object does that so clean-up works). EP-10-R5 (confirmed): sittings on a Sunday, a holiday and in the students' written-paper session are all saved. Nothing checks that every registered student has a sitting (EP-10-R1, code only).
 - (2026-12-24) **Duty Allotments:** the same person can be given a duty in the same date and session through a second exam cycle (EP-11-R1, confirmed); the one-duty check is per cycle only.
-- (2026-12-24) **Nominal Roll: past rolls out of reach.** "For the exam held" lists the batches' years plus the current cycle's year (2022 and 2025 here), so the saved 2023 and 2024 rolls cannot be opened once the batch has moved on. `ensureNominalRoll` (and `ensureInternalMarks`, which calls it) therefore fails for semesters 3-6 on a finished database. Breaks EP-01-R7 (confirmed by the owner: past rolls stay viewable). No spec asserts it yet.
+- (2026-12-24) **Nominal Roll: past rolls out of reach.** "For the exam held" lists the batches' years plus the current cycle's year (2022 and 2025 here), so the saved 2023 and 2024 rolls cannot be opened once the batch has moved on. `ensureNominalRoll` (and `ensureInternalMarks`, which calls it) therefore fails for semesters 3-6 on a finished database. Breaks EP-01-R7 (confirmed by the owner: past rolls stay viewable). The Nominal Roll spec asserts it for every past semester; semesters 3-6 fail until fixed.
 
 ## 10. When you finish a piece of work
 

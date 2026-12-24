@@ -87,11 +87,13 @@ test.describe(`Nominal Roll (EP-01), batch ${BATCH_YEAR}, semester ${SEMESTER} (
     await roll.openRoll(SEMESTER, 'CSE');
     await roll.auto();
 
-    onceConfirm(roll.page, (d) => {
+    const cancelled = onceConfirm(roll.page, (d) => {
       expect(d.message()).toBe('Discard your unsaved changes?');
-      void d.dismiss();
+      return d.dismiss();
     });
     await roll.loadButton.click();
+    await cancelled;
+    await expect(roll.page.getByRole('alertdialog', { name: 'Confirm' })).toHaveCount(0);
     await expect(roll.status).toHaveText('EDITING');
 
     await roll.discardWithLoad();
@@ -128,4 +130,36 @@ test.describe(`Nominal Roll (EP-01), batch ${BATCH_YEAR}, semester ${SEMESTER} (
     for (const line of cse) expect(cells).toContain(line.registerNo);
     expect(cells.some((c) => c.replace(/,/g, '').includes(String(first.fee))), `fee ${first.fee} in Export #2`).toBe(true);
   });
+});
+
+/**
+ * EP-01-R7 (confirmed by the owner, 2026-12-24): the saved roll of a past exam stays viewable. Read only.
+ * App gap (main 5d09268): "For the exam held" offers only the batches' years and the current cycle's year, so on a
+ * finished batch the 2023 and 2024 rolls (semesters 3 to 6) cannot be opened and those tests fail on purpose until it
+ * is fixed. Not serial, so that one semester's failure does not hide the others.
+ */
+test.describe(`Nominal Roll (EP-01), batch ${BATCH_YEAR}: rolls of past exams`, () => {
+  let at: number | null = null;
+
+  test.beforeAll(async ({ sharedPage }) => {
+    at = await currentBatchSemester(sharedPage);
+  });
+
+  for (const semester of [1, 2, 3, 4, 5, 6, 7]) {
+    const past = cycleOfSemester(semester);
+
+    test(`the saved roll of semester ${semester} (${past.name}) can still be opened once the exam is past (EP-01-R7)`, async ({ nominalRollPage: roll }, testInfo) => {
+      testInfo.annotations.push({ type: 'rule', description: 'EP-01-R7' });
+      // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+      test.skip(at === null || at <= semester, `semester ${semester} is not past yet (current: ${at ?? 'none'})`);
+
+      await roll.open();
+      await expect(roll.yearSelect.locator('option', { hasText: String(past.year) }), `"For the exam held" must offer ${past.year}`).toHaveCount(1);
+      for (const branch of ['CSE', 'ECE'] as const) {
+        await roll.show(past, branch);
+        await expect(roll.summary, `the ${branch} roll must be a saved one`).not.toContainText('not saved yet');
+        await roll.expectRoll(branch, semester);
+      }
+    });
+  }
 });
