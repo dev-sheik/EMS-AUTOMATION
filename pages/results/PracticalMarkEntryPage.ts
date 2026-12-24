@@ -1,4 +1,5 @@
 import { Locator, Page, expect } from '@playwright/test';
+import { AttemptCycle } from '../../test-data/results/marks-plan.data';
 import { BATCH2022, ExamCycleData, cycleOfSemester } from '../../test-data';
 import { cycleOptionLabel } from '../../test-data/exam-preparation/exam-applications.data';
 import { branchNameOf } from '../../test-data/results/mark-entry.data';
@@ -87,7 +88,8 @@ export class PracticalMarkEntryPage extends BasePage {
 
   /** The student's row; the Total cell comes before the ESE mark, the row's last cell. */
   row(registerNo: string): Locator {
-    return this.marks.getByRole('row').filter({ has: this.absentBox(registerNo) });
+    // filter({ has }) searches inside the row, so the box is built from the page, not the region (trap 2).
+    return this.marks.getByRole('row').filter({ has: this.page.getByRole('checkbox', { name: `${registerNo} absent`, exact: true }) });
   }
 
   /** Is the cycle published (the sheet can no longer take marks)? */
@@ -159,9 +161,13 @@ export class PracticalMarkEntryPage extends BasePage {
 
   /** Every laboratory and project of both branches in a semester's cycle. */
   async ensureSemester(semesterNo: number): Promise<Record<string, EnsureResult>> {
-    const cycle = cycleOfSemester(semesterNo);
+    return this.ensureCycle(semesterNo, cycleOfSemester(semesterNo));
+  }
+
+  /** Every laboratory and project of a cycle: a semester's own end-semester exam, or the supplementary one. */
+  async ensureCycle(attempt: AttemptCycle, cycle: ExamCycleData): Promise<Record<string, EnsureResult>> {
     const result: Record<string, EnsureResult> = {};
-    for (const sheet of practicalSheets(semesterNo)) result[`${sheet.subject.code} ${sheet.branch}`] = await this.ensureSheet(cycle, sheet);
+    for (const sheet of practicalSheets(attempt)) result[`${sheet.subject.code} ${sheet.branch}`] = await this.ensureSheet(cycle, sheet);
     return result;
   }
 }

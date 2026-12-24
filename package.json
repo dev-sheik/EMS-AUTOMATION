@@ -34,7 +34,9 @@
     "lint:fix": "eslint . --ext .ts --fix",
     "format": "prettier --write \"**/*.{ts,json,md,yml}\"",
     "typecheck": "tsc --noEmit",
-    "install:browsers": "playwright install --with-deps"
+    "install:browsers": "playwright install --with-deps",
+    "logic": "node scripts/business-logic.mjs show",
+    "logic:check": "node scripts/business-logic.mjs check"
   },
   "devDependencies": {
     "@playwright/test": "^1.49.0",

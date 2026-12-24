@@ -77,6 +77,9 @@ const branchName = (branch: BranchCode) => BATCH2022.branches[branch === 'CSE' ?
 export function examSessions(semester: number): ExamSessionData[] {
   const bySlot = new Map<string, ExamSessionData>();
   for (const entry of timetableOfSemester(semester)) {
+    // Labs, projects and viva are not dated on the exam timetable (app main 5d09268; EP-13-R4) and are held in the
+    // laboratories, so they never share a seated session with a written paper (semester 3: CS3007 fell on EC3006's day).
+    if (!entry.written) continue;
     const key = `${entry.examDate}|${entry.session}`;
     const slot = bySlot.get(key) ?? { date: entry.examDate, session: entry.session, papers: [], written: false };
     // A regular paper is written by everyone on the roll; an arrear paper only by those who carry it.

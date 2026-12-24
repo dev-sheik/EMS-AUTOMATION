@@ -1,4 +1,5 @@
 import { Locator, Page, expect } from '@playwright/test';
+import { AttemptCycle } from '../../test-data/results/marks-plan.data';
 import { ExamCycleData, cycleOfSemester } from '../../test-data';
 import { cycleOptionLabel } from '../../test-data/exam-preparation/exam-applications.data';
 import { StaffData } from '../../test-data/setup/staff.data';
@@ -97,7 +98,9 @@ export class TheoryMarkEntryPage extends BasePage {
 
   /** The script's row; its last cell is the total (VAL mark, AB or WH). */
   totalCell(dummyNo: number): Locator {
-    return this.region.getByRole('row').filter({ has: this.statusSelect(dummyNo) }).getByRole('cell').last();
+    // filter({ has }) searches inside the row, so the status box is built from the page, not the region (trap 2).
+    const status = this.page.getByRole('combobox', { name: `Dummy number ${dummyNo}, status`, exact: true });
+    return this.region.getByRole('row').filter({ has: status }).getByRole('cell').last();
   }
 
   /** Is the cycle published (the sheet can no longer take marks)? */
@@ -183,9 +186,13 @@ export class TheoryMarkEntryPage extends BasePage {
 
   /** Every written paper of a semester's cycle. */
   async ensureSemester(semesterNo: number): Promise<Record<string, EnsureResult>> {
-    const cycle = cycleOfSemester(semesterNo);
+    return this.ensureCycle(semesterNo, cycleOfSemester(semesterNo));
+  }
+
+  /** Every written paper of a cycle: a semester's own end-semester exam, or the supplementary one (pass its data). */
+  async ensureCycle(attempt: AttemptCycle, cycle: ExamCycleData): Promise<Record<string, EnsureResult>> {
     const result: Record<string, EnsureResult> = {};
-    for (const sheet of theorySheets(semesterNo)) result[`${sheet.qpCode} ${sheet.from}–${sheet.to}`] = await this.ensureSheet(cycle, sheet);
+    for (const sheet of theorySheets(attempt)) result[`${sheet.qpCode} ${sheet.from}–${sheet.to}`] = await this.ensureSheet(cycle, sheet);
     return result;
   }
 }

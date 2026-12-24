@@ -156,7 +156,9 @@ export function supplementarySteps(): SemesterStep[] {
     { name: 'date every arrear paper on the supplementary timetable', run: (page) => new ExamTimetablePage(page).ensureSupplementary() },
     { name: 'take the exam-day attendance of every paper', run: (page) => new EndSemesterAttendancePage(page).ensureCycle(cycle, 'SUPPLEMENTARY') },
     { name: 'give every paper its dummy numbers', run: (page) => new DummyNumberingPage(page).ensureCycle(cycle, 'SUPPLEMENTARY') },
-    { name: 'enter the supplementary marks (internal, valuation) of both branches', run: (page) => new MarkEntryPage(page).ensureCycle('SUPPLEMENTARY', cycle) },
+    { name: 'value every written arrear paper by dummy number (Theory Mark Entry)', run: (page) => new TheoryMarkEntryPage(page).ensureCycle('SUPPLEMENTARY', cycle) },
+    { name: 'enter every practical arrear by register number (Practical Mark Entry)', run: (page) => new PracticalMarkEntryPage(page).ensureCycle('SUPPLEMENTARY', cycle) },
+    { name: 'review and finalize the supplementary marks of both branches (Final Mark Review)', run: (page) => new MarkEntryPage(page).ensureCycle('SUPPLEMENTARY', cycle) },
     { name: "verify every candidate's marks under Individual Mark Entry", run: (page) => new IndividualMarkEntryPage(page).ensureCycle('SUPPLEMENTARY', cycle) },
     { name: 'publish the supplementary results', run: async (page) => ({ [cycle.name]: await new ResultPublicationPage(page).ensureCycle(cycle, SUPPLEMENTARY_PUBLICATION_DATE) }) },
   ];

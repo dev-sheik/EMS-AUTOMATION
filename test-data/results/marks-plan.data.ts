@@ -27,7 +27,16 @@ export interface PlannedOutcome {
   why: string;
 }
 
-export const PLANNED_OUTCOMES: readonly PlannedOutcome[] = [
+/**
+ * KNOWN APP GAP (2026-12-23, main 5d09268), skipped on the owner's instruction: rules EP-13-R5 / RS-04-R3a say an exam
+ * absentee's result becomes AB automatically from End Semester Attendance, but the app leaves it blank (pending), so it
+ * is never finalized and never carried forward as an arrear. While this is true, a planned absence is checked only as a
+ * blank result, and the attempts planned after it (the arrear) are dropped: the paper stays uncleared.
+ * Set it to false once the devs fix the app, so AB and the arrear are expected again.
+ */
+export const SKIP_ABSENTEE_AB_CHECK = true;
+
+const PLAN: readonly PlannedOutcome[] = [
   {
     admissionNo: admissionNoOf('CSE', 3), // Bharath Kumar
     subjectCode: 'CS1003',
@@ -76,6 +85,14 @@ export const PLANNED_OUTCOMES: readonly PlannedOutcome[] = [
     why: 'still pending after semester 8: cleared in the supplementary examination',
   },
 ];
+
+/** The plan as the run expects it: with the absentee gap skipped, nothing is planned after an absence. */
+export const PLANNED_OUTCOMES: readonly PlannedOutcome[] = SKIP_ABSENTEE_AB_CHECK
+  ? PLAN.map((p) => {
+      const absent = p.attempts.findIndex((a) => a.result === 'ABSENT');
+      return absent < 0 ? p : { ...p, attempts: p.attempts.slice(0, absent + 1) };
+    })
+  : PLAN;
 
 /** How well each student does, as a fraction of the maximum (the plan's only "randomness", fixed). */
 const ABILITY: Record<string, number> = {

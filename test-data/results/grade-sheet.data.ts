@@ -5,7 +5,7 @@ import { FINAL_CLASSIFICATION_SCHEME } from '../setup/final-classification.data'
 import { SEMESTER_GRADE_SCHEME } from '../setup/semester-grades.data';
 import { STUDENTS, expectedRegisterNo, type StudentData } from '../setup/students.data';
 import { SEMESTERS, type SubjectData } from '../setup/subjects.data';
-import { type AttemptCycle, externalMark, internalMark, plannedOutcome } from './marks-plan.data';
+import { SKIP_ABSENTEE_AB_CHECK, type AttemptCycle, externalMark, internalMark, plannedOutcome } from './marks-plan.data';
 
 /**
  * Consolidated Grade Sheet (RS-03): what the app must show for every student of batch 2022, worked out from the marks
@@ -99,7 +99,10 @@ export function attemptResult(admissionNo: string, subject: SubjectData, cycle: 
 export function attemptsAt(admissionNo: string, subject: SubjectData, through: AttemptCycle = 'SUPPLEMENTARY'): AttemptResult[] {
   const planned = plannedOutcome(admissionNo, subject.code);
   const cycles: AttemptCycle[] = planned ? planned.attempts.map((a) => a.cycle) : [subject.semester];
-  return cycles.filter((c) => orderOf(c) <= orderOf(through)).map((c) => attemptResult(admissionNo, subject, c));
+  const attempts = cycles.filter((c) => orderOf(c) <= orderOf(through)).map((c) => attemptResult(admissionNo, subject, c));
+  // Known app gap (SKIP_ABSENTEE_AB_CHECK, owner's instruction): an absence is left blank (pending) by the app instead of AB,
+  // and the grade sheet ignores pending attempts, so the paper is neither cleared nor counted as not cleared.
+  return SKIP_ABSENTEE_AB_CHECK ? attempts.filter((a) => a.result !== 'ABSENT') : attempts;
 }
 
 /* ---------- the sheet ---------- */

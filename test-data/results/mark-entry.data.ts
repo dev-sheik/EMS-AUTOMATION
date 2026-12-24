@@ -5,7 +5,7 @@ import { BATCH2022, BRANCH_CODE, BranchCode } from '../setup/programmes-branches
 import { SEMESTER_GRADE_SCHEME } from '../setup/semester-grades.data';
 import { STUDENTS, StudentData, expectedRegisterNo } from '../setup/students.data';
 import { SubjectData, subjectByCode } from '../setup/subjects.data';
-import { AttemptCycle, arrearsWrittenIn, externalMark, internalMark } from './marks-plan.data';
+import { AttemptCycle, SKIP_ABSENTEE_AB_CHECK, arrearsWrittenIn, externalMark, internalMark } from './marks-plan.data';
 
 /**
  * Mark Entry (RS-04, consolidated): the marks of an exam cycle for one batch and major, as on the mark sheet. In the app
@@ -121,10 +121,20 @@ export function markLinesOf(branch: BranchCode, attempt: AttemptCycle): MarkLine
 /** Both branches' papers of a cycle. */
 export const markLinesOfCycle = (attempt: AttemptCycle): MarkLine[] => (['CSE', 'ECE'] as const).flatMap((b) => markLinesOf(b, attempt));
 
-/** The line above Final Mark Review once every result is in and finalized: "N papers · P pass · R RA · A absent · 0 without marks · N finalized." */
-export function markSummary(lines: MarkLine[]): string {
+/** The absentee gap switch lives with the marks plan (SKIP_ABSENTEE_AB_CHECK); re-exported for the page objects. */
+export { SKIP_ABSENTEE_AB_CHECK };
+
+/** A planned absentee whose result the app left blank (the known gap above), accepted while the check is skipped. */
+export const isBlankAbsentee = (l: Pick<MarkLine, 'valMark'>, result: string): boolean =>
+  SKIP_ABSENTEE_AB_CHECK && l.valMark === 'AB' && result === '';
+
+/**
+ * The line above Final Mark Review once every result is in and finalized: "N papers · P pass · R RA · A absent · 0 without
+ * marks · N finalized." `blank` planned absentees the app left without a result (known gap) count as without marks.
+ */
+export function markSummary(lines: MarkLine[], blank = 0): string {
   const count = (r: SheetResult) => lines.filter((l) => l.result === r).length;
-  return `${lines.length} papers · ${count('PASS')} pass · ${count('RA')} RA · ${count('AB')} absent · 0 without marks · ${lines.length} finalized.`;
+  return `${lines.length} papers · ${count('PASS')} pass · ${count('RA')} RA · ${count('AB') - blank} absent · ${blank} without marks · ${lines.length - blank} finalized.`;
 }
 
 /** The Major column of the sheet: the branch code. */

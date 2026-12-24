@@ -1,7 +1,7 @@
 import { Locator, Page, expect } from '@playwright/test';
 import { BATCH2022, BranchCode, ExamCycleData, cycleOfSemester } from '../../test-data';
 import { AttemptCycle } from '../../test-data/results/marks-plan.data';
-import { MARK_TABLE_HEADINGS, MarkLine, branchNameOf, markLinesOf, markSummary, majorOf, valuedOutOf } from '../../test-data/results/mark-entry.data';
+import { MARK_TABLE_HEADINGS, MarkLine, branchNameOf, isBlankAbsentee, markLinesOf, markSummary, majorOf, valuedOutOf } from '../../test-data/results/mark-entry.data';
 import { onceConfirm } from '../../utils/confirm';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
@@ -150,6 +150,12 @@ export class MarkEntryPage extends BasePage {
    * Individual Mark Entry replaces the valuation); the results must agree either way. No moderation is expected.
    */
   expectMarks(row: MarkRow, l: MarkLine, valuation = true): void {
+    if (isBlankAbsentee(l, row['RES.'])) {
+      // Known app gap, check skipped on the owner's instruction (SKIP_ABSENTEE_AB_CHECK): the result should be AB.
+      expect({ 'CIA Mark': row['CIA Mark'], 'VAL Mark': row['VAL Mark'], 'TOT Mark': row['TOT Mark'], 'GR.': row['GR.'] }, `blank result of absentee ${l.registerNo} ${l.subject.code}`)
+        .toEqual({ 'CIA Mark': String(l.cia), 'VAL Mark': '', 'TOT Mark': '', 'GR.': '' });
+      return;
+    }
     const absent = l.valMark === 'AB';
     // VAL is the script total out of 100 (Theory / Practical Mark Entry). A cycle whose marks came through the old Mark
     // Entry upload (before app main 5d09268) holds the ESE mark itself as VAL; ESE, total and result agree either way.
@@ -174,14 +180,19 @@ export class MarkEntryPage extends BasePage {
   async expectSheet(lines: MarkLine[]): Promise<void> {
     await expect(this.dataRows).toHaveCount(lines.length);
     const rows = await this.readRows();
+    let blank = 0;
     for (const [i, l] of lines.entries()) {
       const row = rows[i] as MarkRow;
       this.expectIdentity(row, l, i + 1);
       this.expectMarks(row, l);
-      expect(row.Final, `${l.registerNo} ${l.subject.code} must be finalized`).toBe('✓');
+      if (isBlankAbsentee(l, row['RES.'])) {
+        blank += 1;
+        continue;
+      }
+      expect(row.Final, `${l.registerNo} ${l.subject.code} must be finalized`).toBe("✓");
     }
-    await expect(this.summary).toContainText(markSummary(lines));
-    await expect(this.missingNotice).toHaveCount(0);
+    await expect(this.summary).toContainText(markSummary(lines, blank));
+    if (blank === 0) await expect(this.missingNotice).toHaveCount(0);
   }
 
   /* ---------- finalizing ---------- */
@@ -224,6 +235,7 @@ export class MarkEntryPage extends BasePage {
       const row = rows[i] as MarkRow;
       this.expectIdentity(row, l, i + 1);
       this.expectMarks(row, l, false);
+      if (isBlankAbsentee(l, row['RES.'])) continue; // known app gap: cannot be finalized
       if (row.Final !== '✓') pending += 1;
     }
     if (pending === 0) return 'verified';

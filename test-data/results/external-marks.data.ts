@@ -1,9 +1,11 @@
 import { dummyNumberOf } from '../exam-preparation/dummy-numbering.data';
 import { appointmentsOfSemester } from '../exam-preparation/examiner-appointments.data';
+import { supplementaryTimetable } from '../exam-preparation/exam-timetable.data';
 import { BranchCode } from '../setup/programmes-branches.data';
 import { StaffData, staffByCode } from '../setup/staff.data';
 import { SubjectData } from '../setup/subjects.data';
 import { MarkLine, markLinesOf } from './mark-entry.data';
+import { AttemptCycle } from './marks-plan.data';
 
 export { VALUATION_MAX, toEse, valuationMarkOf, valuedOutOf } from './mark-entry.data';
 
@@ -90,14 +92,25 @@ export interface PracticalSheet {
 /** The most scripts one theory sheet takes (SCRIPTS_PER_SHEET). */
 export const SCRIPTS_PER_SHEET = 30;
 
-const entryOf = (l: MarkLine, semester: number): EntryLine => ({
+const entryOf = (l: MarkLine, semester: AttemptCycle): EntryLine => ({
   line: l,
   dummyNo: l.subject.category === 'Theory' ? dummyNumberOf(l.student.admissionNo, l.subject.code, semester) : null,
   valMark: l.valMark,
 });
 
-/** The valuation date of a subject: the day its examiner appointment gives (theory three working days after the exam). */
-function valuationOf(semester: number, subject: SubjectData): { examiner: StaffData; date: string } {
+/**
+ * Who values a subject and when: the examiner and day its appointment gives (theory three working days after the exam).
+ * The supplementary exam has no appointments of its own (they were made for the paper's first exam), so its scripts
+ * go to the examiner of the paper's own semester and are valued three days after the supplementary exam.
+ */
+function valuationOf(semester: AttemptCycle, subject: SubjectData): { examiner: StaffData; date: string } {
+  if (semester === 'SUPPLEMENTARY') {
+    const entry = supplementaryTimetable().find((e) => e.subject.code === subject.code);
+    if (!entry) throw new Error(`${subject.code} is not on the supplementary timetable`);
+    const date = new Date(`${entry.examDate}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + 3);
+    return { examiner: valuationOf(subject.semester, subject).examiner, date: date.toISOString().slice(0, 10) };
+  }
   const appointment = appointmentsOfSemester(semester).find((a) => a.subject.code === subject.code);
   if (!appointment) throw new Error(`${subject.code} has no examiner appointment in semester ${semester}`);
   return { examiner: appointment.examiner, date: (appointment.dates[0] as { date: string }).date };
@@ -110,7 +123,7 @@ const chiefFor = (examiner: StaffData): StaffData => staffByCode(examiner.code =
 export const DATA_ENTRY_STAFF = 'STF002';
 
 /** The theory sheets of a semester's cycle: one per written Q.P. code, its scripts in dummy-number order. */
-export function theorySheets(semester: number): TheorySheet[] {
+export function theorySheets(semester: AttemptCycle): TheorySheet[] {
   const lines = (['CSE', 'ECE'] as const).flatMap((b) => markLinesOf(b, semester)).filter((l) => l.subject.category === 'Theory');
   const byQp = new Map<string, EntryLine[]>();
   for (const l of lines) byQp.set(l.qpCode, [...(byQp.get(l.qpCode) ?? []), entryOf(l, semester)]);
@@ -134,7 +147,7 @@ export function theorySheets(semester: number): TheorySheet[] {
 }
 
 /** The practical sheets of a semester's cycle: one per laboratory or project of each branch, students in register order. */
-export function practicalSheets(semester: number): PracticalSheet[] {
+export function practicalSheets(semester: AttemptCycle): PracticalSheet[] {
   const out: PracticalSheet[] = [];
   for (const branch of ['CSE', 'ECE'] as const) {
     const lines = markLinesOf(branch, semester).filter((l) => l.subject.category !== 'Theory');

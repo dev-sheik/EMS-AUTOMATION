@@ -1,7 +1,7 @@
 import { Locator, Page, expect } from '@playwright/test';
 import { ExamCycleData, StudentData, cycleOfSemester, cycleOptionLabel, expectedRegisterNo } from '../../test-data';
 import { AttemptCycle } from '../../test-data/results/marks-plan.data';
-import { MarkLine } from '../../test-data/results/mark-entry.data';
+import { MarkLine, SKIP_ABSENTEE_AB_CHECK, isBlankAbsentee } from '../../test-data/results/mark-entry.data';
 import { INDIVIDUAL_HEADINGS, RESULT_LABEL, papersOfStudent, shown, studentCard, studentsOfCycle } from '../../test-data/results/individual-mark-entry.data';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
@@ -116,6 +116,11 @@ export class IndividualMarkEntryPage extends BasePage {
     const s = l.subject;
     const cells = await this.rowOf(s.code).getByRole('cell').evaluateAll((tds) => tds.map((td) => (td.textContent ?? '').trim()));
     const at = (h: (typeof INDIVIDUAL_HEADINGS)[number]) => cells[INDIVIDUAL_HEADINGS.indexOf(h)] ?? '';
+    if (isBlankAbsentee(l, at('Result') === 'Not finalized' ? '' : at('Result'))) {
+      // Known app gap, check skipped on the owner's instruction (SKIP_ABSENTEE_AB_CHECK): the result should be AB.
+      await expect(this.ciaBox(s.code)).toHaveValue(String(l.cia));
+      return;
+    }
     expect({
       Sem: at('Sem'), Name: at('Name'), 'Cr.': at('Cr.'), 'CIA Max': at('CIA Max'), 'CIA Min': at('CIA Min'), 'ESE Max': at('ESE Max'), 'ESE Min': at('ESE Min'),
       'TOT Max': at('TOT Max'), 'TOT Min': at('TOT Min'), 'Mod.': at('Mod.'), 'TOT Mark': at('TOT Mark'), Grade: at('Grade'), GP: at('GP'), Result: at('Result'),
@@ -169,6 +174,8 @@ export class IndividualMarkEntryPage extends BasePage {
         await this.ciaBox(code).fill(String(l.cia));
         typed = true;
       }
+      // Known app gap: a planned absentee's result is left blank and not finalized, so the app refuses any ESE here.
+      if (SKIP_ABSENTEE_AB_CHECK && l.val === 'AB') continue;
       if ((await this.eseBox(code).inputValue()) === '') {
         await this.eseBox(code).fill(l.val === 'AB' ? 'AB' : String(l.val));
         typed = true;
