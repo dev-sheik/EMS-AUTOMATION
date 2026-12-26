@@ -9,11 +9,23 @@ Read this whole file before writing or running anything. It holds the rules the 
 - The app under test is the dev team's repo `https://github.com/srinivasansuit/ems.git` (React 19 + NestJS + Prisma + Postgres monorepo). Clone it **read-only elsewhere** to learn the business logic (screens are in `apps/client/src/features/<module>`, rules in `packages/shared/src/*.ts`, server rules in `apps/server/src/<module>`). Never edit it.
 - Scope: **UI automation first** (API/other layers later, only when asked).
 - **Goal (owner, 2026-12-17): take batch 2022 through its whole life in the app, like a real college.** Create the batch, its students and its full 8-semester curriculum, then conduct every semester for real: exam cycle → nominal roll → applications → question papers → timetable → seating → attendance → marks → moderation → results → publication, semester 1 to 8, with planned failures so arrears and supplementary exams carry through, ending in the consolidated grade sheet and classification. `tests/full-flow` runs that whole life end to end; each module spec also runs on its own.
+- **All four years at once (owner, 2026-12-24).** A real college has every year in class together, so a new batch joins batch 2022 each year (2023, 2024, 2025) and all of them write the same exams, each in its own semester. The run stops when batch 2022 graduates (APR/MAY 2026 and its supplementary exam):
+
+  | Exam | Cycle | 2022 | 2023 | 2024 | 2025 | Happens before it |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 1 | NOV/DEC 2022 | S1 | | | | |
+  | 2 | APR/MAY 2023 | S2 | | | | |
+  | 3 | NOV/DEC 2023 | S3 | S1 | | | batch 2023 admitted; Vasanth Kumar joins 2022 by lateral entry |
+  | 4 | APR/MAY 2024 | S4 | S2 | | | |
+  | 5 | NOV/DEC 2024 | S5 | S3 | S1 | | batch 2024 admitted; Manoj Prabhu (2023) leaves for a year |
+  | 6 | APR/MAY 2025 | S6 | S4 | S2 | | |
+  | 7 | NOV/DEC 2025 | S7 | S5 | S3 | S1 | batch 2025 admitted; Manoj rejoins with 2024; Meena's moves |
+  | 8 | APR/MAY 2026 | S8 | S6 | S4 | S2 | |
 - The README.md is stale (it describes the original SauceDemo sample). This file is the source of truth.
 
 ## 2. Standing rules from the owner (do not break)
 
-1. **Batch year is always 2022.** It lives in `config/index.ts` as `BATCH_YEAR`; never hard-code another batch for the main data set.
+1. **Batches 2022 to 2025, 10 students each (owner, 2026-12-24; before that only 2022).** `config/index.ts`: `BATCH_YEAR` (2022) is the first batch, the one the module specs work on; `BATCH_YEARS` is every batch of the run, from `EMS_BATCHES` in `.env` (empty = all four). Never hard-code a batch year. **`EMS_BATCHES` must match the database:** one conducted with batch 2022 alone needs `EMS_BATCHES=2022`, because the exam dates change when batches share an exam. A batch can still be added until its first exam's results are published; after that the ensure helpers refuse it with this hint (`expectNotTooLate`).
 2. **Idempotent "ensure" pattern.** Every step first checks whether its data exists:
    - exists → **only verify the values**, move on (`'verified'`);
    - missing → create it through the UI, reload, re-verify (`'created'`).
@@ -54,6 +66,7 @@ test-data/
   generated/       gitignored; Excel files the tests write at run time
 utils/
   ensure/ensure<Module>.ts   prerequisites chain (ensureStaff -> ensureSubjects -> ensureProgrammes ...)
+  ensure/ensureClasses.ts    the classes year by year: a new batch, lateral entry, break, rejoin
   excel.ts                   writeSubjectImport / writeStudentImport / writeStaffImport / readAllCellText
 global/            global-setup.ts (logs target, requires ADMIN_PASSWORD)
 playwright.config.ts
@@ -69,6 +82,7 @@ EMS_BASE_URL=http://localhost:5173
 EMS_API_URL=http://localhost:4000/api
 ADMIN_LOGIN=admin
 ADMIN_PASSWORD=<the admin password of the target environment>
+EMS_BATCHES=<empty for all four batches; 2022 for a database conducted with batch 2022 alone>
 ```
 
 | Goal | Command |
@@ -159,6 +173,10 @@ Coding style: comments explain *why* in plain words; descriptive test titles wri
 - Login: refresh tokens are single-use, so **do not share storageState**; use the one shared logged-in page. 5 failed logins lock the account, so **never write wrong-password tests**.
 - Batch-2022 data set (see `test-data/setup`): level UG; category ENG; branches `104` CSE and `106` ECE (**branch codes must be 3 digits**: register number = institution code `7312` + `22` + branch code + serial); the **full 8-semester curriculum** (CSE 50 subjects, ECE 47: theory, laboratories with 1.5 credits, electives as Optional from semester 5, mini project in 6, project work in 8; codes `<CS|EC><semester><serial>`, e.g. CS7001); 10 students; institution code `7312`; 6 staff; grade schemes effective 2022.
 - **Semester of a student in an exam cycle** = (cycle year − batch) × 2, + 1 for an Odd cycle, + 2 for an Even one. The cycle year is the academic year: batch 2022 sits semester 1 in the 2022 Odd cycle (NOV/DEC 2022) … semester 8 in the 2025 Even cycle (APR/MAY 2026). A 2026 cycle is semester 9, past the 8 UG semesters, and its nominal roll is empty. `cycleOfSemester(n)` in `test-data/setup/exam-settings.data.ts` gives each semester's cycle; the data set holds all 8. Which cycle is current moves on with the batch (the flow makes each one current), so specs must not pin it.
+- **Several batches: one key, the exam number** (`test-data/setup/batches.data.ts`). Exam n is batch 2022's semester n, so the module specs can go on saying "semester n"; batch b is then in semester n − 2 × (b − 2022). Functions and page methods for one batch take a last parameter `batch` (default 2022); those for a whole exam (`...OfSemester(n)`, `ensureSemester(n)`) cover every batch in it. Report keys of other batches start with the year ("2023 ...").
+- **Papers shared by seniors and juniors:** three planned arrears are cleared in the exam where the batch below writes the subject as regular (Bharath CS2002 exam 4, Balaji Krishnan EC1002 exam 5, Gokul Nath CS1002 exam 7): one Q.P. code, one date, one attendance sheet and dummy number range, results per batch. Neighbouring batches write on alternate days, so nobody has two papers in a session.
+- **A new batch in Programmes & Branches** is made from the batch before it: New Batch > (add the year in Entity Setting) > Save, then "Bring the categories of ..." and "Bring the branches of ...". Every batch follows regulation 2022. Subjects and students of each batch are loaded like batch 2022's.
+- **Register numbers of lateral entry students** start at 301 ("Lateral entry" in the numbering dialog). A student who rejoins keeps the old number.
 - **Subjects are loaded by the Subjects screen's Excel import** when missing (one workbook per branch), then every one is opened on the form and checked. About 100 subjects through the form would take most of an hour.
 - **A recorded transfer or rejoin sets the student's "semester admitted"** to the movement's semester, and the nominal roll leaves a student off every cycle before that semester. Movements are therefore real-time events: record them only when the batch reaches that semester, or the student vanishes from earlier rolls.
 - Register numbers are generated per branch in name order (then admission number) through Students > More actions > Register numbers; the institution code must be set first.
@@ -183,7 +201,7 @@ Coding style: comments explain *why* in plain words; descriptive test titles wri
 7. **Duplicate labels**: `getByLabel('Year')`-style locators can match several controls; use `{ exact: true }`, scope with `getByRole('group', { name })`, or use ids. Tables: the list table is the first table; detail tables come after.
 8. **Number/amount inputs**: `AmountInput` is a text field that accepts only digits and a limited number of decimals and shows values like `8.5`; compare numerically. Plain `type=number` inputs ignore some typing.
 9. **Tool quirks on this machine (Windows)**: most source files use CRLF line endings, so a scripted search-and-replace with multi-line text silently matches nothing unless it normalises line endings (and checks that it matched); prefer the editor tools. Python is not installed (use node, sed, or the editor tools); `/tmp` is not `C:\tmp`; Git Bash and PowerShell have different syntax; the Playwright global setup prints a log line to stdout, which breaks piping `--reporter=json` (use `PLAYWRIGHT_JSON_OUTPUT_NAME`).
-10. **Local DB hygiene**: if something half-created is blocking, fix it through the UI or a targeted SQL statement on the *scratch* DB only (container `ems-src-db-1`). Never touch the owner's `ems-db-1`.
+10. **Local DB hygiene**: if something half-created is blocking, fix it through the UI or a targeted SQL statement on the *scratch* DB only (container `ems-scratch-db`, port 5436). Never touch the owner's `ems-db-1`.
 11. **The exam timetable data holds arrear lines too** (`timetableOf` adds the cycle's arrear papers, `arrear: true`). Anything that builds "regular" papers from it must filter them out, or an arrear is counted twice (the semester-2 attendance/dummy-numbering failure on QPCS1003).
 12. **(Fixed in the app 2026-12-21)** Internal Test Timetable used to look subjects up by the cycle's year, so semester 3 on had no papers. It now uses the batch year and lists only Theory subjects (no labs, projects or internships): `testPapers` filters to Theory and `papersOffered` is only a guard now. Checked on 2026-12-24 for semesters 3-8: every written subject is on the CIA1, CIA2 and MODEL timetables of semesters 3-7, with attendance and internal marks as planned; semester 8 has only the project, so no written tests.
 13. **Q.P. codes belong to one exam cycle (app change 2026-12-21).** Nothing carries over and a code used in another cycle is refused, so an arrear needs a NEW code: `qpCodeOf(subject, exam?)` gives `QP<code>` for the subject's own semester, `QP<code>A<n>` as an arrear in semester n's exam and `QP<code>S` in the supplementary exam. A date/session needs a code first (boxes stay disabled), so `ExamTimetablePage.ensureSupplementary` types the code first. Seating pattern `AB_BA` is now `BA_BA` ("B,A → B,A"); seating has a Shuffle option (not automated yet). Saved subjects have a locked code ("Change code" button), Programmes delete/remove messages were reworded.
@@ -194,6 +212,13 @@ Coding style: comments explain *why* in plain words; descriptive test titles wri
     - A DB that ran the old app keeps leftovers the new UI cannot remove: lab rows in the internal test timetable/attendance, and lab exam dates. On the scratch DB they were removed by targeted SQL (2026-12-23). Cycles published on the old app are read-only on the new entry screens and hold VAL on the ESE scale; the page objects accept both.
     - Exam application forms' list panel is now named "Exam application forms » Students".
     - Not handled yet: an absentee has no dummy number, so how the new screens record AB for a theory paper (first planned absence: semester 2) is still to be worked out; the supplementary steps still call the old mark entry flow.
+
+15. **Several batches on one screen** (first run 2026-12-26):
+    - Many screens open on the newest batch: always choose the batch, never rely on the default. Choose one filter at a time and wait for its list before the next, then check the batch is still the chosen one: Nominal Roll drops the batch when the major is chosen while the list is loading (section 9).
+    - A shared paper has one line per batch with the same labels on the Exam Timetable (filter with `#tt-batch`) and on Examiner Appointments (told apart by the number of scripts); everywhere else it is one line with both batches' students in register number order.
+    - **Never press Delete on a level, category or branch while there are several batches** (read from the app's code, not tried): it takes the batch on screen away from it, and from everything under it, without looking at that batch's students and subjects. The "cannot be deleted" test of module 01 skips itself then.
+    - Some screens use the batch a student is in **now**, not the one at the exam: Internal Test Attendance (past sheets list someone who joined later as present), Final Mark Review, Practical Mark Entry, the grade sheet list. The data allows for it (`registeredLater`, `linesAfterMoves`).
+    - With batches 2023 and 2024 in the college, their years are on Nominal Roll's year list, so the EP-01-R7 tests may pass although the app gap (section 9) is only hidden.
 
 ## 8. Module status (update this table when a module is finished)
 
@@ -253,6 +278,8 @@ Reports (`tests/reports`):
 | --- | --- | --- |
 | 01 | Student Strength Abstract | done (5) |
 
+**Several batches: setup and exams 1–8 all pass (2026-12-26, all four batches, freshly reset scratch DB, app main 5d09268).** Headed, no slowMo: setup about 3 min, the exams 4.3, 5.0, 8.2, 10.2, 13.7, 11.8, 15.4 and 13.3 min. Also checked directly in the database: 41 students, 1,271 papers, and every mark, result, arrear, seat, dummy number and date as planned. The first run needed two fixes, both because of app gaps (section 9): choosing the batch on Nominal Roll, and the "(+1)" after a paper's name. **Not run yet with several batches:** the supplementary exam and graduation (they stop at the missing internal mark, section 9), a second run of the whole flow (verify path), and the module specs, including the new Setup tests for batches 2023–2025. Data, page objects, ensure helpers, the full flow and the Setup specs 01, 02, 03 and 08 handle batches 2022–2025, and batch 2022's data is unchanged with `EMS_BATCHES=2022`. Everything marked "done" above was run with batch 2022 alone. To run it from scratch: a freshly reset scratch DB (published exams are locked, so new batches cannot join them), then the full flow with all four batches. Exams 1–4 are the two-batch stage by themselves, a good place to stop and look: `--project=full-flow -g "setup:|exam [1-4]:"`, then `-g "exam [5-8]:"`. One reset is enough: the earlier exams' data does not change when a later batch joins. The owner confirmed the multi-batch rules on 2026-12-26: seniors write an arrear with the juniors on the same question paper (SH-ARR-R12), two batches share an exam day (EP-07-R10), different years may share a hall (EP-09-R8), every batch keeps its own results and grade sheets and all are published together (SH-CAL-R13), lateral entry numbers carry the class's year and start at 301 (SH-REG-R9), a rejoined student keeps the old number (SH-REG-R10), and a lateral entrant's CGPA counts semesters 3 to 8 (RS-03-R8). Still open: one examiner appointment for each batch of a shared paper (EP-06), a grade sheet before the last semester (RS-03), deleting a batch's programme details (SU-01-R9), years sharing a bench (EP-09-R8a).
+
 **Coverage (2026-12-24): all 34 menu modules.** Every one has its own spec (Results specs renumbered to the app menu order on 2026-12-24) (about 330 tests as written; the counts for Setup 01–12 are from real runs, which include tests generated in loops, the rest are tests written in the file). None is left "full flow only". Login smoke tests (`tests/smoke`, `tests/ui/login`) pass.
 
 Full flow (`tests/full-flow/full-flow.spec.ts`): runs the whole Setup chain, then semesters 1–8 from `semesterSteps(n)` in `utils/flow/conductSemester.ts` (make the semester's cycle current → that semester's events, e.g. the semester-7 moves → its exam process, with the Student Strength Abstract report checked after each roll), then the end of the batch's life:
@@ -280,6 +307,10 @@ Not covered yet, to pick up later: Holidays "Print list" (it opens the browser p
 - (2026-12-24) Questions recorded in the business-logic app, not yet answered: a past cycle shows the subject's latest Q.P. code (CS1003 shows QPCS1003A2 on semester 1, EP-04-R1 DRAFT; the attendance spec accepts either); internal marks with too many decimals are rounded, not refused; MODEL (no attendance) is still offered on Internal Test Attendance.
 - (2026-12-24) **Practical Exam Schedules:** "Remove this sitting?" opens behind the modal sitting dialog and cannot be clicked (a user must press Esc first; the page object does that so clean-up works). EP-10-R5 (confirmed): sittings on a Sunday, a holiday and in the students' written-paper session are all saved. Nothing checks that every registered student has a sitting (EP-10-R1, code only).
 - (2026-12-24) **Duty Allotments:** the same person can be given a duty in the same date and session through a second exam cycle (EP-11-R1, confirmed); the one-duty check is per cycle only.
+- (2026-12-26, main 5d09268, seen in the first run with several batches) **Nominal Roll: the batch jumps to the newest one.** Choosing the major while the roll of a batch just chosen is still loading drops that batch (the trace shows the second request going out without `batchYear`), so the newest batch's roll comes up. `NominalRollPage.show` waits for each choice to load, as a person would, and checks the batch at the end.
+- (2026-12-26, main 5d09268) **Exam Timetable: papers of a batch that is not writing them.** `exam-schedule.service.ts` takes subjects "offered in the cycle's year" (`academicYear: cycle.year`, a batch year), the same mix-up as trap 12. So the newest batch's later semesters get the Q.P. codes and dates too. Hidden on the screen, but the exported Excel has them as extra lines with 0 students (11 of 33 for exam 3, 12 of 38 for exam 4), and End Semester Attendance and Dummy Numbering show "(+1)" after the subject (`paperNameText` checks the name only).
+- (2026-12-26, main 5d09268) **Internal Test Attendance: past sheets change when students move** (EP-12-R2). A sheet lists the class as it is today, not who wrote the test: after exam 8, 66 of the 404 saved sheets show other students. Vasanth Kumar (joined in semester 3) is on semester 1's sheets as present; Manoj Prabhu (now with batch 2024) is missing from batch 2023's and shown as present on batch 2024's. Checked through the screen's own call; the saved attendance is still stored, but Save would replace it (dev code).
+- (2026-12-24, seen in the code only, not tried) **Programmes & Branches: Delete takes a batch away unchecked** (SU-01-R9, trap 15).
 - (2026-12-24) **Nominal Roll: past rolls out of reach.** "For the exam held" lists the batches' years plus the current cycle's year (2022 and 2025 here), so the saved 2023 and 2024 rolls cannot be opened once the batch has moved on. `ensureNominalRoll` (and `ensureInternalMarks`, which calls it) therefore fails for semesters 3-6 on a finished database. Breaks EP-01-R7 (confirmed by the owner: past rolls stay viewable). The Nominal Roll spec asserts it for every past semester; semesters 3-6 fail until fixed.
 
 ## 10. When you finish a piece of work

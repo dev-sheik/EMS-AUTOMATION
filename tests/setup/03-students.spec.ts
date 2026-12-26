@@ -1,9 +1,13 @@
 import path from 'path';
 import { test, expect } from '../../fixtures/auth.fixture';
+import { BATCH_YEARS } from '../../config';
 import { InstitutionSettingsPage } from '../../pages/setup/InstitutionSettingsPage';
 import type { StudentsPage } from '../../pages/setup/StudentsPage';
-import { BATCH2022, BranchCode, expectedRegisterNo, StudentData, studentsOf } from '../../test-data';
+import { BATCH2022, BranchCode, LATERAL_STUDENTS, expectedRegisterNo, StudentData, studentsOf } from '../../test-data';
+import { ensureLateralEntry, lateralExam } from '../../utils/ensure/ensureClasses';
 import { ensureProgrammes } from '../../utils/ensure/ensureProgrammes';
+import { ensureStudents } from '../../utils/ensure/ensureStudents';
+import { waitingForBatch, waitingForExam } from '../../utils/flow/batchSemester';
 import { readAllCellText, writeStudentImport } from '../../utils/excel';
 
 const { year } = BATCH2022;
@@ -214,9 +218,10 @@ test.describe(`Students (SU-03), batch ${year}`, () => {
     const prefix = expectedRegisterNo(first).slice(0, -3);
     await expect(studentsPage.dialog).toContainText('Institution code (Institution Settings)');
     await expect(studentsPage.dialog).toContainText(prefix);
-    // Whoever has been transferred or rejoined (see Transfer and Rejoin Handling) is no longer in the "regular" group,
-    // so the count of regular students can be lower than the branch; what must hold is that nobody is left to number.
-    await expect(studentsPage.dialog).toContainText(`${cse.length} students in this branch · ${cse.length} already numbered · 0 regular to number now`);
+    // Whoever has been transferred or rejoined (see Transfer and Rejoin Handling) is no longer in the "regular" group, and
+    // a lateral entry student joins the branch in the second year, so the counts change over the batch's life; what must
+    // hold is that everybody in the branch is numbered.
+    await expect(studentsPage.dialog).toContainText(/(\d+) students in this branch · \1 already numbered · 0 regular to number now/);
     await expect(studentsPage.dialog).toContainText(/All \d+ regular students here already have a register number\./);
     await expect(studentsPage.registerConfirm).toBeDisabled();
 
@@ -256,4 +261,28 @@ test.describe(`Students (SU-03), batch ${year}`, () => {
     }
     for (const student of ece) expect(cells).not.toContain(student.admissionNo);
   });
+});
+
+/** The classes admitted after batch 2022, and those who join a class later: each there once the college gets to that exam. */
+test.describe('Students (SU-03), the batches after 2022 and lateral entry', () => {
+  for (const batch of BATCH_YEARS.slice(1)) {
+    test(`batch ${batch}'s students exist and are numbered in name order in each branch (created, or verified when already there)`, async ({ sharedPage }, testInfo) => {
+      testInfo.annotations.push({ type: 'rule', description: 'SH-CAL-R10' });
+      const waiting = await waitingForBatch(sharedPage, batch);
+      // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+      test.skip(waiting !== null, waiting ?? '');
+      test.slow(); // the programmes of every batch up to this one are checked first
+      testInfo.annotations.push({ type: 'ensure', description: JSON.stringify(await ensureStudents(sharedPage, batch)) });
+    });
+  }
+
+  for (const student of LATERAL_STUDENTS) {
+    test(`${student.name} joins batch ${student.batch} by lateral entry in semester ${student.lateralFrom}, numbered ${expectedRegisterNo(student)} from the lateral entry range`, async ({ sharedPage }, testInfo) => {
+      testInfo.annotations.push({ type: 'rule', description: 'SU-03-R10' }, { type: 'rule', description: 'SH-REG-R9' });
+      const waiting = await waitingForExam(sharedPage, lateralExam(student), `${student.name} joins`);
+      // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+      test.skip(waiting !== null, waiting ?? '');
+      testInfo.annotations.push({ type: 'ensure', description: JSON.stringify(await ensureLateralEntry(sharedPage, student.batch)) });
+    });
+  }
 });

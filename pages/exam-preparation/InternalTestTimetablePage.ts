@@ -1,5 +1,5 @@
 import { Download, Locator, Page, expect } from '@playwright/test';
-import { BATCH2022, BranchCode, cycleOfSemester } from '../../test-data';
+import { BATCH2022, BranchCode, batchKey, batchSemester, batchesInExam, cycleOfSemester } from '../../test-data';
 import type { InternalTestData } from '../../test-data/setup/internal-test-settings.data';
 import { INTERNAL_TEST_LEVEL } from '../../test-data/setup/internal-test-settings.data';
 import {
@@ -91,22 +91,22 @@ export class InternalTestTimetablePage extends BasePage {
   }
 
   /**
-   * Shows one test of a semester for batch 2022 and waits for its papers. The print heading names the test, cycle,
+   * Shows one test of an exam's half-year for a batch (2022 unless another is given) and waits for its papers. The print heading names the test, cycle,
    * batch and the semester of the loaded data, so it only reads right once the chosen timetable is on screen.
    */
-  async show(semesterNo: number, test: InternalTestData): Promise<void> {
+  async show(semesterNo: number, test: InternalTestData, batch: number = BATCH2022.year): Promise<void> {
     const cycleValue = await this.semesterValue(semesterNo);
     if ((await this.cycleSelect.inputValue()) !== cycleValue) await this.cycleSelect.selectOption(cycleValue);
     const testValue = await this.testValue(test);
     if ((await this.testSelect.inputValue()) !== testValue) await this.testSelect.selectOption(testValue);
-    if ((await this.batchSelect.inputValue()) !== String(BATCH2022.year)) await this.batchSelect.selectOption(String(BATCH2022.year));
+    if ((await this.batchSelect.inputValue()) !== String(batch)) await this.batchSelect.selectOption(String(batch));
     await expect(this.page.getByText('Loading…')).toHaveCount(0);
-    await expect(this.printHeading).toHaveText(`${test.name} timetable · ${cycleOfSemester(semesterNo).name} · batch ${BATCH2022.year} · semester ${semesterNo}`);
+    await expect(this.printHeading).toHaveText(`${test.name} timetable · ${cycleOfSemester(semesterNo).name} · batch ${batch} · semester ${batchSemester(batch, semesterNo)}`);
   }
 
-  async openTest(semesterNo: number, test: InternalTestData): Promise<void> {
+  async openTest(semesterNo: number, test: InternalTestData, batch: number = BATCH2022.year): Promise<void> {
     await this.open();
-    await this.show(semesterNo, test);
+    await this.show(semesterNo, test, batch);
   }
 
   /* ---------- the grid ---------- */
@@ -128,7 +128,7 @@ export class InternalTestTimetablePage extends BasePage {
     return this.branchRow(e.branch).getByRole('cell').nth(e.paperNo - 1);
   }
 
-  /** Every paper of the test shows its code, name, date and session, in its column, with no holiday flag. */
+  /** Every paper of the test shows its code, name, date and session, in its column, with no holiday flag ("semesterNo": the batch's own semester). */
   async expectEntries(entries: TestPaperEntry[], semesterNo: number): Promise<void> {
     const columns = paperColumns(semesterNo);
     await expect(this.grid.getByRole('columnheader')).toHaveText(['Programme / branch', ...Array.from({ length: columns }, (_, i) => `Paper #${i + 1}`)]);
@@ -160,17 +160,17 @@ export class InternalTestTimetablePage extends BasePage {
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
 
   /**
-   * One test's timetable of a semester. Dates already there are only checked (a different one fails: it is never
+   * One test's timetable of a batch. Dates already there are only checked (a different one fails: it is never
    * overwritten); missing ones are entered, saved and checked again after a fresh visit.
    */
-  async ensureTest(semesterNo: number, test: InternalTestData): Promise<Record<string, EnsureResult>> {
-    const entries = internalTestTimetable(test, semesterNo);
+  async ensureTest(semesterNo: number, test: InternalTestData, batch: number = BATCH2022.year): Promise<Record<string, EnsureResult>> {
+    const entries = internalTestTimetable(test, semesterNo, batch);
     const result: Record<string, EnsureResult> = {};
-    await this.openTest(semesterNo, test);
+    await this.openTest(semesterNo, test, batch);
     for (const e of entries) {
-      const key = `${test.code} ${e.subject.code}`;
+      const key = batchKey(batch, `${test.code} ${e.subject.code}`);
       // Fails clearly when the paper is not offered at all (see the report: subjects are looked up by the cycle's year).
-      await expect(this.dateBox(e), `${e.subject.code} must be a paper of ${BRANCH_NAME[e.branch]} in semester ${semesterNo}`).toBeVisible();
+      await expect(this.dateBox(e), `${e.subject.code} must be a paper of ${BRANCH_NAME[e.branch]} in semester ${batchSemester(batch, semesterNo)}`).toBeVisible();
       const date = await this.dateBox(e).inputValue();
       const session = await this.sessionSelect(e).inputValue();
       if (date === '' && session === '') {
@@ -184,8 +184,8 @@ export class InternalTestTimetablePage extends BasePage {
     }
     if (Object.values(result).includes('created')) {
       await this.save();
-      await this.openTest(semesterNo, test);
-      await this.expectEntries(entries, semesterNo);
+      await this.openTest(semesterNo, test, batch);
+      await this.expectEntries(entries, batchSemester(batch, semesterNo));
     }
     return result;
   }
@@ -196,16 +196,21 @@ export class InternalTestTimetablePage extends BasePage {
    * app, which says "No subjects are set up for semester N of YEAR for this batch.", and for the new wording
    * "No theory or theory cum practical subjects are set up for semester N of batch YEAR."
    */
-  async papersOffered(semesterNo: number): Promise<boolean> {
-    await this.openTest(semesterNo, TIMETABLED_TESTS[0] as InternalTestData);
+  async papersOffered(semesterNo: number, batch: number = BATCH2022.year): Promise<boolean> {
+    await this.openTest(semesterNo, TIMETABLED_TESTS[0] as InternalTestData, batch);
     return (await this.page.getByText(/^No (theory or theory cum practical )?subjects are set up for semester \d+ of (batch )?\d+/).count()) === 0;
   }
 
-  /** Every internal test's timetable of a semester (CIA1, CIA2, MODEL); empty when the app offers no papers (see papersOffered). */
+  /**
+   * Every internal test's timetable (CIA1, CIA2, MODEL) of each batch studying when the exam comes up; a batch the app
+   * offers no papers for has none (see papersOffered; batch 2022's semester 8 has only the project).
+   */
   async ensureSemester(semesterNo: number): Promise<Record<string, EnsureResult>> {
     const result: Record<string, EnsureResult> = {};
-    if (!(await this.papersOffered(semesterNo))) return result;
-    for (const test of TIMETABLED_TESTS) Object.assign(result, await this.ensureTest(semesterNo, test));
+    for (const batch of batchesInExam(semesterNo)) {
+      if (!(await this.papersOffered(semesterNo, batch))) continue;
+      for (const test of TIMETABLED_TESTS) Object.assign(result, await this.ensureTest(semesterNo, test, batch));
+    }
     return result;
   }
 }

@@ -2,7 +2,7 @@ import { Download, Locator, Page, expect } from '@playwright/test';
 import ExcelJS from 'exceljs';
 import fs from 'fs';
 import path from 'path';
-import { BATCH2022, BranchCode, cycleOfSemester } from '../../test-data';
+import { BATCH2022, BranchCode, batchKey, batchesInExam, cycleOfSemester } from '../../test-data';
 import {
   INTERNAL_MARKS_TEXT,
   InternalMarkCell,
@@ -95,32 +95,32 @@ export class InternalMarksProcessingPage extends BasePage {
     return (await option.getAttribute('value')) as string;
   }
 
-  /** What the line above the grid says for a branch's roll in a semester. */
-  summaryText(branch: BranchCode, semesterNo: number): string {
-    return `${internalMarkStudents(branch, semesterNo).length} students · ${internalMarkColumns(branch, semesterNo).length} subjects. Enter a mark, AB for absent or AS for shortage of attendance.`;
+  /** What the line above the grid says for the roll of a batch's branch in an exam. */
+  summaryText(branch: BranchCode, semesterNo: number, batch: number = BATCH2022.year): string {
+    return `${internalMarkStudents(branch, semesterNo, batch).length} students · ${internalMarkColumns(branch, semesterNo, batch).length} subjects. Enter a mark, AB for absent or AS for shortage of attendance.`;
   }
 
   /**
-   * Shows a branch's grid for a semester of batch 2022 and waits for it: the summary names the number of students and
+   * Shows a branch's grid for an exam (batch 2022 unless another is given) and waits for it: the summary names the number of students and
    * subjects of that roll, so it only reads right once the chosen grid is on screen.
    */
-  async show(semesterNo: number, branch: BranchCode): Promise<void> {
+  async show(semesterNo: number, branch: BranchCode, batch: number = BATCH2022.year): Promise<void> {
     const cycleValue = await this.semesterValue(semesterNo);
     if ((await this.cycleSelect.inputValue()) !== cycleValue) await this.cycleSelect.selectOption(cycleValue);
-    if ((await this.batchSelect.inputValue()) !== String(BATCH2022.year)) await this.batchSelect.selectOption(String(BATCH2022.year));
+    if ((await this.batchSelect.inputValue()) !== String(batch)) await this.batchSelect.selectOption(String(batch));
     const option = this.branchSelect.locator('option', { hasText: BRANCH_NAME[branch] });
     await expect(option, `${BRANCH_NAME[branch]} must be offered`).toHaveCount(1);
     const value = (await option.getAttribute('value')) as string;
     if ((await this.branchSelect.inputValue()) !== value) await this.branchSelect.selectOption(value);
     // A whole semester's grid can take a while after quick cycle / branch switches (once seen stuck past 5 s).
     await expect(this.page.getByText('Loading…')).toHaveCount(0, { timeout: 20_000 });
-    await expect(this.noRoll, `the semester ${semesterNo} nominal roll of ${branch} must be saved first`).toHaveCount(0);
-    await expect(this.summary).toHaveText(this.summaryText(branch, semesterNo));
+    await expect(this.noRoll, `the nominal roll of ${branch} batch ${batch} for ${cycleOfSemester(semesterNo).name} must be saved first`).toHaveCount(0);
+    await expect(this.summary).toHaveText(this.summaryText(branch, semesterNo, batch));
   }
 
-  async openGrid(semesterNo: number, branch: BranchCode): Promise<void> {
+  async openGrid(semesterNo: number, branch: BranchCode, batch: number = BATCH2022.year): Promise<void> {
     await this.open();
-    await this.show(semesterNo, branch);
+    await this.show(semesterNo, branch, batch);
   }
 
   /* ---------- the grid ---------- */
@@ -275,14 +275,14 @@ export class InternalMarksProcessingPage extends BasePage {
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
 
   /**
-   * A branch's internal marks for a semester: every student's mark of every subject on the roll (arrears written in
+   * The internal marks of a batch's branch for an exam: every student's mark of every subject on the roll (arrears written in
    * this cycle included) equals `internalMark()` of the marks plan. Empty cells are typed and saved; filled ones are
    * only checked (a different mark fails: it is never overwritten).
    */
-  async ensureBranch(semesterNo: number, branch: BranchCode): Promise<Record<string, EnsureResult>> {
-    const cells: InternalMarkCell[] = internalMarkCells(branch, semesterNo);
+  async ensureBranch(semesterNo: number, branch: BranchCode, batch: number = BATCH2022.year): Promise<Record<string, EnsureResult>> {
+    const cells: InternalMarkCell[] = internalMarkCells(branch, semesterNo, batch);
     const result: Record<string, EnsureResult> = {};
-    await this.openGrid(semesterNo, branch);
+    await this.openGrid(semesterNo, branch, batch);
     for (const c of cells) {
       const key = `${c.student.admissionNo} ${c.subject.code}`;
       const box = this.cellBox(c.registerNo, c.subject.code);
@@ -298,15 +298,24 @@ export class InternalMarksProcessingPage extends BasePage {
     }
     if (Object.values(result).includes('created')) {
       await this.save();
-      await this.openGrid(semesterNo, branch);
+      await this.openGrid(semesterNo, branch, batch);
       for (const c of cells) await expect(this.cellBox(c.registerNo, c.subject.code)).toHaveValue(String(c.mark));
     }
     return result;
   }
 
-  /** Both branches' internal marks for a semester. */
+  /** The internal marks for an exam: one line per grid (a batch's branch), 'created' when any mark had to be typed. */
   async ensureSemester(semesterNo: number): Promise<Record<string, EnsureResult>> {
-    return { ...(await this.ensureBranch(semesterNo, 'CSE')), ...(await this.ensureBranch(semesterNo, 'ECE')) };
+    const result: Record<string, EnsureResult> = {};
+    for (const batch of batchesInExam(semesterNo)) {
+      for (const branch of ['CSE', 'ECE'] as const) {
+        const cells = await this.ensureBranch(semesterNo, branch, batch);
+        // Batch 2022 lists every mark (as its spec expects); four batches' marks would drown the report.
+        if (batch === BATCH2022.year) Object.assign(result, cells);
+        else result[batchKey(batch, `${branch} internal marks (${Object.keys(cells).length})`)] = Object.values(cells).includes('created') ? 'created' : 'verified';
+      }
+    }
+    return result;
   }
 
   /** A branch's grid for a semester as one result: 'created' when any mark had to be typed, otherwise 'verified'. */

@@ -96,9 +96,13 @@ export class SubjectsPage extends BasePage {
     return (await this.yearSelect.locator(`option[value="${year}"]`).count()) > 0;
   }
 
-  /** Shows one branch of batch 2022 with every semester. The year must already exist. */
-  async show(branch: BranchCode): Promise<void> {
-    await this.yearSelect.selectOption(String(BATCH2022.year));
+  /** Shows one branch of a batch (2022 unless another is given) with every semester. The year must already exist. */
+  async show(branch: BranchCode, batch: number = BATCH2022.year): Promise<void> {
+    if ((await this.yearSelect.inputValue()) !== String(batch)) {
+      const listed = this.page.waitForResponse((r) => r.request().method() === 'GET' && /\/api\/subjects\?/.test(r.url()));
+      await this.yearSelect.selectOption(String(batch));
+      await listed;
+    }
     const value = await this.branchSelect.locator('option', { hasText: BRANCH_NAME[branch] }).first().getAttribute('value');
     expect(value, `branch ${BRANCH_NAME[branch]} must be in the branch list`).not.toBeNull();
     if ((await this.branchSelect.inputValue()) !== value) {
@@ -234,19 +238,19 @@ export class SubjectsPage extends BasePage {
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
 
   /**
-   * The year filter only offers years that already have subjects, so a system with none cannot start batch 2022
-   * from the form. The first subject is loaded through the screen's own Excel import; everything else uses the form.
+   * The year filter offers the batches listed in Entity Setting (older app versions: only years that already have
+   * subjects, so there the first subject is loaded through the screen's own Excel import). Everything else uses the form.
    */
-  async ensureYear(): Promise<EnsureResult> {
+  async ensureYear(batch: number = BATCH2022.year): Promise<EnsureResult> {
     await this.open();
-    if (await this.hasYear(BATCH2022.year)) return 'verified';
+    if (await this.hasYear(batch)) return 'verified';
 
     const opener = subjectsOf('CSE')[0] as SubjectData;
-    const file = await writeSubjectImport(`subjects-${BATCH2022.year}-opener.xlsx`, BATCH2022.year, [opener]);
+    const file = await writeSubjectImport(`subjects-${batch}-opener.xlsx`, batch, [opener]);
     await this.importWorkbook(file, 1);
 
     await this.open();
-    expect(await this.hasYear(BATCH2022.year), `batch ${BATCH2022.year} should now be offered`).toBe(true);
+    expect(await this.hasYear(batch), `batch ${batch} should now be offered`).toBe(true);
     return 'created';
   }
 
@@ -274,35 +278,35 @@ export class SubjectsPage extends BasePage {
    * speed; the form itself is covered by the add / edit / delete tests). Then every subject, old or new, is opened
    * on the form and its values checked.
    */
-  async ensureBranchSubjects(branch: BranchCode): Promise<Record<string, EnsureResult>> {
+  async ensureBranchSubjects(branch: BranchCode, batch: number = BATCH2022.year): Promise<Record<string, EnsureResult>> {
     const subjects = subjectsOf(branch);
     await this.open();
-    await this.show(branch);
+    await this.show(branch, batch);
 
     // If a subject were wrongly counted as missing, the import's own check would refuse it as a duplicate, so no
     // subject can be loaded twice.
     const missing: SubjectData[] = [];
     for (const subject of subjects) if ((await this.subjectButton(subject.code).count()) === 0) missing.push(subject);
     if (missing.length > 0) {
-      const file = await writeSubjectImport(`subjects-${BATCH2022.year}-${branch}.xlsx`, BATCH2022.year, missing);
+      const file = await writeSubjectImport(`subjects-${batch}-${branch}.xlsx`, batch, missing);
       await this.importWorkbook(file, missing.length);
       await this.open();
-      await this.show(branch);
+      await this.show(branch, batch);
     }
 
     const result: Record<string, EnsureResult> = {};
     for (const subject of subjects) {
       await this.subjectButton(subject.code).click();
       await this.expectValues(subject);
-      result[subject.code] = missing.includes(subject) ? 'created' : 'verified';
+      result[batch === BATCH2022.year ? subject.code : `${batch} ${subject.code}`] = missing.includes(subject) ? 'created' : 'verified';
     }
     return result;
   }
 
-  /** Programmes first (needs the branches), then year 2022, then every subject of the data set. */
-  async ensureAll(): Promise<Record<string, EnsureResult>> {
-    const result: Record<string, EnsureResult> = { [`year ${BATCH2022.year}`]: await this.ensureYear() };
-    for (const branch of ['CSE', 'ECE'] as const) Object.assign(result, await this.ensureBranchSubjects(branch));
+  /** Programmes first (needs the branches), then the batch's year, then every subject of its curriculum. */
+  async ensureAll(batch: number = BATCH2022.year): Promise<Record<string, EnsureResult>> {
+    const result: Record<string, EnsureResult> = { [`year ${batch}`]: await this.ensureYear(batch) };
+    for (const branch of ['CSE', 'ECE'] as const) Object.assign(result, await this.ensureBranchSubjects(branch, batch));
     return result;
   }
 }

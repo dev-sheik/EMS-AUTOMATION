@@ -1,5 +1,5 @@
 import { Download, Locator, Page, expect } from '@playwright/test';
-import { BATCH2022, BranchCode, ExamCycleData, RollLine, SUPPLEMENTARY_CYCLE, cycleOfSemester, expectedRollOf, rollSummary, rupees } from '../../test-data';
+import { BATCH2022, BranchCode, ExamCycleData, RollLine, SUPPLEMENTARY_CYCLE, batchKey, batchesInExam, cycleOfSemester, expectedRollOf, rollSummary, rupees } from '../../test-data';
 import type { AttemptCycle } from '../../test-data/results/marks-plan.data';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
@@ -36,6 +36,7 @@ export class NominalRollPage extends BasePage {
   readonly summary: Locator;
   /** What the screen says when there is no roll to show. */
   readonly notSavedYet: Locator;
+  readonly noSuchExam: Locator;
 
   readonly editTools: Locator;
   readonly optionsDialog: Locator;
@@ -61,6 +62,7 @@ export class NominalRollPage extends BasePage {
     this.table = page.getByRole('table').filter({ has: page.getByRole('columnheader', { name: 'Improvement / additional', exact: true }) });
     this.summary = page.getByText(/^\d+ students · \d+ registrations/);
     this.notSavedYet = page.getByText('No nominal roll has been saved for this cycle, batch and branch yet. Click Auto to build it.');
+    this.noSuchExam = page.getByText(/^No (odd|even) semester .+ exam has been set up for /);
 
     this.editTools = page.getByRole('tablist', { name: 'Edit tools' });
     this.optionsDialog = page.locator('dialog[open]');
@@ -85,36 +87,54 @@ export class NominalRollPage extends BasePage {
   }
 
   /**
-   * Picks the exam held (year, odd/even semester, term), the batch and the branch. The screen offers the years of the
+   * Picks the exam held (year, odd/even semester, term), the batch (2022 unless another is given) and the branch. The screen offers the years of the
    * batches set up under Programmes & Branches plus the current cycle's year, so a later semester's cycle must be the
    * current one (the full flow makes it so) before its roll can be opened.
    */
-  async show(cycle: ExamCycleData, branch: BranchCode): Promise<void> {
-    if ((await this.yearSelect.inputValue()) !== String(cycle.year)) await this.yearSelect.selectOption(String(cycle.year));
-    const semester = this.semesterBox(cycle.semester);
-    if (!(await semester.isChecked())) await semester.check();
-    const term = this.termBox(cycle.term);
-    if (!(await term.isChecked())) await term.check();
-    if ((await this.batchSelect.inputValue()) !== String(BATCH2022.year)) await this.batchSelect.selectOption(String(BATCH2022.year));
+  async show(cycle: ExamCycleData, branch: BranchCode, batch: number = BATCH2022.year): Promise<void> {
+    await this.pick(this.yearSelect, String(cycle.year));
+    for (const box of [this.semesterBox(cycle.semester), this.termBox(cycle.term)]) {
+      if (await box.isChecked()) continue;
+      await box.check();
+      await this.expectSettled();
+    }
+    await this.pick(this.batchSelect, String(batch));
 
     const option = this.branchSelect.locator('option', { hasText: BRANCH_NAME[branch] }).first();
     const value = await option.getAttribute('value');
     expect(value, `${BRANCH_NAME[branch]} must be offered as a major`).not.toBeNull();
-    if ((await this.branchSelect.inputValue()) !== value) await this.branchSelect.selectOption(value as string);
+    await this.pick(this.branchSelect, value as string);
 
+    await this.expectSettled();
+    await expect(this.batchSelect, 'the batch chosen must still be the one on screen').toHaveValue(String(batch));
+  }
+
+  /**
+   * Makes one choice and waits for the roll it brings before the next one, as a person does. The wait matters: when the
+   * major is chosen while the roll of a batch just chosen is still loading, the app drops that batch and shows the newest
+   * one instead (app finding of 2026-12-26).
+   */
+  private async pick(select: Locator, value: string): Promise<void> {
+    if ((await select.inputValue()) === value) return;
+    await select.selectOption(value);
+    // The box goes back to its old value until the screen has taken the choice over.
+    await expect(select).toHaveValue(value);
     await this.expectSettled();
   }
 
-  /** Opens the screen on one branch's roll of a semester's exam (or of the supplementary exam). */
-  async openRoll(attempt: AttemptCycle, branch: BranchCode): Promise<void> {
+  /** Opens the screen on one branch's roll of an end-semester exam (or of the supplementary exam). */
+  async openRoll(attempt: AttemptCycle, branch: BranchCode, batch: number = BATCH2022.year): Promise<void> {
     await this.open();
-    await this.show(cycleOf(attempt), branch);
+    await this.show(cycleOf(attempt), branch, batch);
   }
 
-  /** Waits until the screen shows either a roll or the "nothing saved yet" text (not a list that is still loading). */
+  /**
+   * Waits until the screen shows a roll, the "nothing saved yet" text, or that the year, semester and term chosen so far
+   * have no exam (not a list that is still loading).
+   */
   async expectSettled(): Promise<void> {
     await expect(this.page.getByText('Loading…')).toHaveCount(0);
-    await expect(this.summary.or(this.notSavedYet).first()).toBeVisible();
+    await expect(this.summary.or(this.notSavedYet).or(this.noSuchExam).first()).toBeVisible();
   }
 
   /* ---------- the roll ---------- */
@@ -139,8 +159,8 @@ export class NominalRollPage extends BasePage {
     return this.page.getByRole('checkbox', { name: `${studentName}: ${code}`, exact: true });
   }
 
-  async expectSummary(branch: BranchCode, attempt: AttemptCycle): Promise<void> {
-    const s = rollSummary(branch, attempt);
+  async expectSummary(branch: BranchCode, attempt: AttemptCycle, batch: number = BATCH2022.year): Promise<void> {
+    const s = rollSummary(branch, attempt, batch);
     await expect(this.summary).toContainText(`${s.students} students · ${s.registrations} registrations`);
     await expect(this.summary).toContainText(`fees payable Rs. ${rupees(s.fees)}`);
   }
@@ -149,8 +169,8 @@ export class NominalRollPage extends BasePage {
    * The roll on screen is exactly the expected one: every student in order, their semester, papers (ticked in an
    * end-semester exam, left unticked in the supplementary one), arrears and fee.
    */
-  async expectRoll(branch: BranchCode, attempt: AttemptCycle): Promise<void> {
-    const roll = expectedRollOf(branch, attempt);
+  async expectRoll(branch: BranchCode, attempt: AttemptCycle, batch: number = BATCH2022.year): Promise<void> {
+    const roll = expectedRollOf(branch, attempt, batch);
     await expect(this.studentRows).toHaveCount(roll.length);
     const papers = roll[0]?.papers.length ?? 0;
     await expect(this.table.getByRole('columnheader', { name: /^Paper \d+$/ })).toHaveCount(papers);
@@ -170,7 +190,7 @@ export class NominalRollPage extends BasePage {
       await expect(cells.nth(4 + papers + 1)).toHaveText(String(line.subjects));
       await expect(cells.nth(4 + papers + 2)).toHaveText(rupees(line.fee));
     }
-    await this.expectSummary(branch, attempt);
+    await this.expectSummary(branch, attempt, batch);
   }
 
   /* ---------- actions ---------- */
@@ -212,37 +232,39 @@ export class NominalRollPage extends BasePage {
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
 
   /**
-   * The saved roll of a branch for a semester's end-semester exam (or the supplementary exam): if one is saved, it is
+   * The saved roll of a batch's branch for an end-semester exam (or the supplementary exam): if one is saved, it is
    * checked against the data; otherwise it is built with Auto, checked before saving, saved, and checked again after a
    * fresh visit.
    */
-  async ensureRoll(attempt: AttemptCycle, branch: BranchCode): Promise<EnsureResult> {
-    await this.openRoll(attempt, branch);
+  async ensureRoll(attempt: AttemptCycle, branch: BranchCode, batch: number = BATCH2022.year): Promise<EnsureResult> {
+    await this.openRoll(attempt, branch, batch);
     if (await this.summary.isVisible()) {
-      await this.expectRoll(branch, attempt);
+      await this.expectRoll(branch, attempt, batch);
       return 'verified';
     }
 
     await this.auto();
     // A roll that has never been saved says so until it is.
     await expect(this.summary).toContainText('not saved yet');
-    await this.expectRoll(branch, attempt);
+    await this.expectRoll(branch, attempt, batch);
     await this.save();
 
-    await this.openRoll(attempt, branch);
-    await this.expectRoll(branch, attempt);
+    await this.openRoll(attempt, branch, batch);
+    await this.expectRoll(branch, attempt, batch);
     return 'created';
   }
 
-  /** Both branches' rolls for a semester. */
+  /** The rolls of an exam: both branches of every batch that writes it (each batch in its own semester). */
   async ensureSemester(semesterNo: number): Promise<Record<string, EnsureResult>> {
     const result: Record<string, EnsureResult> = {};
-    for (const branch of ['CSE', 'ECE'] as const) result[`semester ${semesterNo} ${branch}`] = await this.ensureRoll(semesterNo, branch);
+    for (const batch of batchesInExam(semesterNo)) {
+      for (const branch of ['CSE', 'ECE'] as const) result[batchKey(batch, `semester ${semesterNo} ${branch}`)] = await this.ensureRoll(semesterNo, branch, batch);
+    }
     return result;
   }
 
   /**
-   * Both branches' rolls for the supplementary exam after semester 8. Auto puts every student on (in semester 8) and
+   * Both branches' rolls of the graduating batch for the supplementary exam after semester 8. Auto puts every student on (in semester 8) and
    * registers only the arrears still pending; a branch with none is saved too, as a college would, with nobody writing.
    */
   async ensureSupplementary(): Promise<Record<string, EnsureResult>> {

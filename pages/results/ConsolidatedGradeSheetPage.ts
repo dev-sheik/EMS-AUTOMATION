@@ -71,15 +71,15 @@ export class ConsolidatedGradeSheetPage extends BasePage {
     await expect(this.page.getByText('Loading…')).toHaveCount(0);
   }
 
-  /** Shows batch 2022 and one branch (each choice reloads the list), then waits for the first student's sheet. */
-  async show(branch: BranchCode): Promise<void> {
-    if ((await this.batchSelect.inputValue()) !== String(BATCH2022.year)) {
+  /** Shows a batch (2022 unless another is given) and one branch (each choice reloads the list), then waits for the first student's sheet. */
+  async show(branch: BranchCode, batch: number = BATCH2022.year): Promise<void> {
+    if ((await this.batchSelect.inputValue()) !== String(batch)) {
       const loaded = this.screenResponse();
-      await this.batchSelect.selectOption(String(BATCH2022.year));
+      await this.batchSelect.selectOption(String(batch));
       await loaded;
     }
     const value = await this.branchSelect.locator('option', { hasText: BRANCH_NAME[branch] }).first().getAttribute('value');
-    expect(value, `${BRANCH_NAME[branch]} must be offered for batch ${BATCH2022.year}`).not.toBeNull();
+    expect(value, `${BRANCH_NAME[branch]} must be offered for batch ${batch}`).not.toBeNull();
     if ((await this.branchSelect.inputValue()) !== value) {
       const loaded = this.screenResponse();
       await this.branchSelect.selectOption(value as string);
@@ -88,9 +88,9 @@ export class ConsolidatedGradeSheetPage extends BasePage {
     await expect(this.page.getByText('Loading…')).toHaveCount(0);
   }
 
-  async openBranch(branch: BranchCode): Promise<void> {
+  async openBranch(branch: BranchCode, batch: number = BATCH2022.year): Promise<void> {
     await this.open();
-    await this.show(branch);
+    await this.show(branch, batch);
   }
 
   private screenResponse() {
@@ -208,5 +208,15 @@ export class ConsolidatedGradeSheetPage extends BasePage {
       result[`${s.registerNo} CGPA ${shown(s.cgpa)} ${s.classification}`] = 'verified';
     }
     return result;
+  }
+
+  /**
+   * The student list of a batch still studying: the courses each student has cleared so far, the ones not cleared, and the
+   * CGPA so far. Their sheets are not checked here: a consolidated sheet is given at the end of the programme.
+   */
+  async verifyList(branch: BranchCode, sheets: readonly ExpectedGradeSheet[], batch: number): Promise<Record<string, 'verified'>> {
+    await this.openBranch(branch, batch);
+    await this.expectStudentList(sheets);
+    return { [`batch ${batch} ${branch}: ${sheets.length} students so far`]: 'verified' };
   }
 }

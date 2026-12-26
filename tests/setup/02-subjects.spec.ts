@@ -1,10 +1,13 @@
 import path from 'path';
 import { test, expect } from '../../fixtures/auth.fixture';
+import { BATCH_YEARS } from '../../config';
 import type { BranchCode } from '../../test-data';
 import type { SubjectsPage } from '../../pages/setup/SubjectsPage';
 import { BATCH2022, subjectByCode, subjectsOf } from '../../test-data';
 import { readAllCellText, writeSubjectImport } from '../../utils/excel';
 import { ensureProgrammes } from '../../utils/ensure/ensureProgrammes';
+import { ensureSubjects } from '../../utils/ensure/ensureSubjects';
+import { waitingForBatch } from '../../utils/flow/batchSemester';
 
 const { year } = BATCH2022;
 const cse = subjectsOf('CSE');
@@ -186,4 +189,18 @@ test.describe(`Subjects (SU-02), batch ${year}`, () => {
     }
     for (const subject of ece) expect(cells).not.toContain(subject.code);
   });
+});
+
+/** Every batch has its own copy of the 8-semester curriculum, loaded when the batch is admitted. */
+test.describe('Subjects (SU-02), the batches after 2022', () => {
+  for (const batch of BATCH_YEARS.slice(1)) {
+    test(`batch ${batch} has the whole curriculum of both branches (created, or verified when already there)`, async ({ sharedPage }, testInfo) => {
+      testInfo.annotations.push({ type: 'rule', description: 'SH-CAL-R10' });
+      const waiting = await waitingForBatch(sharedPage, batch);
+      // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+      test.skip(waiting !== null, waiting ?? '');
+      test.slow(); // about 100 subjects are opened and checked
+      testInfo.annotations.push({ type: 'ensure', description: JSON.stringify(await ensureSubjects(sharedPage, batch)) });
+    });
+  }
 });

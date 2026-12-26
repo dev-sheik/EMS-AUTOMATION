@@ -1,5 +1,8 @@
-import { BATCH2022, BRANCH_CODE, BranchCode } from '../setup/programmes-branches.data';
+import { BATCH_YEAR } from '../../config';
+import { batchSemester, batchesInExam, hasBatch } from '../setup/batches.data';
+import { BRANCH_CODE, BranchCode } from '../setup/programmes-branches.data';
 import { cycleOfSemester } from '../setup/exam-settings.data';
+import { largestClassFrom } from '../setup/students.data';
 import { SubjectData, subjectsOf } from '../setup/subjects.data';
 import { arrearPapersOf, expectedRoll, regularSubjects } from './nominal-roll.data';
 
@@ -8,10 +11,11 @@ import { arrearPapersOf, expectedRoll, regularSubjects } from './nominal-roll.da
  * code printed on the question paper and used from then on (setters, timetable, dummy numbers, marks).
  *
  * A Q.P. code belongs to ONE exam cycle (dev change 2026-12-21): the app no longer carries a code over to a later exam,
- * and refuses a code already used in another cycle, so a subject that comes back as an arrear needs a new code. Our
- * subject codes differ per branch (CS1002 and EC1002 are different subjects), so the code is "QP" + the subject code for
- * the semester the subject belongs to, "QP<code>A<n>" when it is written as an arrear in semester n's exam, and
- * "QP<code>S" in the supplementary exam.
+ * and refuses a code already used in another cycle, so a subject written again in a later exam needs a new code. Our
+ * subject codes differ per branch (CS1002 and EC1002 are different subjects), so the code is "QP" + the subject code in
+ * exam number = its semester (batch 2022's own exam), "QP<code>A<n>" when it is written again in exam n, and "QP<code>S"
+ * in the supplementary exam. "Again" is an arrear, or a later batch writing it as its regular paper: when both happen in
+ * one exam, seniors and juniors write the same question paper and so share the one code.
  */
 export const qpCodeOf = (subject: Pick<SubjectData, 'code' | 'semester'>, exam?: number | 'SUPPLEMENTARY'): string => {
   if (exam === undefined || exam === subject.semester) return `QP${subject.code}`;
@@ -26,16 +30,21 @@ export interface QpLine {
   batchYear: number;
   /** "registered / eligible": students on the nominal roll for it / students of the batch in that semester. */
   units: string;
+  /**
+   * The same once a student has joined the class after this exam (lateral entry, a rejoin): the app counts a past exam's
+   * eligible students from the class as it is today. Absent when nobody joins later.
+   */
+  laterUnits?: string;
   qpCode: string;
   /** Written by the batch as an arrear (the line carries an "Arrear" tag). */
   arrear: boolean;
 }
 
-/** The arrear papers a branch's students write at a semester's exam, with how many write each. */
-export function arrearPapers(branch: BranchCode, semester: number): { subject: SubjectData; students: number }[] {
+/** The arrear papers the students of a batch's branch write at an exam, with how many write each. */
+export function arrearPapers(branch: BranchCode, exam: number, batch: number = BATCH_YEAR): { subject: SubjectData; students: number }[] {
   const counts = new Map<string, { subject: SubjectData; students: number }>();
-  for (const line of expectedRoll(branch, semester)) {
-    for (const subject of arrearPapersOf(line.student.admissionNo, semester)) {
+  for (const line of expectedRoll(branch, exam, batch)) {
+    for (const subject of arrearPapersOf(line.student.admissionNo, exam)) {
       const found = counts.get(subject.code) ?? { subject, students: 0 };
       found.students += 1;
       counts.set(subject.code, found);
@@ -44,42 +53,48 @@ export function arrearPapers(branch: BranchCode, semester: number): { subject: S
   return [...counts.values()];
 }
 
-/** The lines the screen lists for a semester's end-semester exam with its default filters (registered students). */
-export function expectedQpLines(semester: number): QpLine[] {
-  return (['CSE', 'ECE'] as const).flatMap((branch: BranchCode) => {
-    const students = expectedRoll(branch, semester).length;
-    // An arrear line is out of those registered for it (the app cannot know who has the arrear before results).
-    return [
-      ...regularSubjects(branch, semester).map((subject) => ({
-        subject,
-        course: BRANCH_CODE[branch],
-        batchYear: BATCH2022.year,
-        units: `${students} / ${students}`,
-        qpCode: qpCodeOf(subject),
-        arrear: false,
-      })),
-      ...arrearPapers(branch, semester).map(({ subject, students: writing }) => ({
-        subject,
-        course: BRANCH_CODE[branch],
-        batchYear: BATCH2022.year,
-        units: `${writing} / ${writing}`,
-        qpCode: qpCodeOf(subject, semester),
-        arrear: true,
-      })),
-    ];
-  });
+/** The lines of one batch's branch in an exam: its regular subjects, then its arrears. */
+function qpLinesOf(branch: BranchCode, exam: number, batch: number): QpLine[] {
+  const semester = batchSemester(batch, exam);
+  const students = expectedRoll(branch, exam, batch).length;
+  const later = largestClassFrom(branch, batch, semester);
+  const line = { course: BRANCH_CODE[branch], batchYear: batch };
+  // An arrear line is out of those registered for it (the app cannot know who has the arrear before results).
+  return [
+    ...regularSubjects(branch, semester).map((subject) => ({
+      ...line,
+      subject,
+      units: `${students} / ${students}`,
+      ...(later > students ? { laterUnits: `${students} / ${later}` } : {}),
+      qpCode: qpCodeOf(subject, exam),
+      arrear: false,
+    })),
+    ...arrearPapers(branch, exam, batch).map(({ subject, students: writing }) => ({
+      ...line,
+      subject,
+      units: `${writing} / ${writing}`,
+      qpCode: qpCodeOf(subject, exam),
+      arrear: true,
+    })),
+  ];
 }
 
 /**
- * Subjects of the batch's curriculum that belong to the same kind of exam (odd or even semester) but that nobody writes
- * in this one: the screen lists them under Students: Unregistered, with no batch. For semester 1 those are the batch's
- * semester 3, 5 and 7 subjects, offered the same academic year. The app leaves internships out of the timetable.
- * The app only offers a cycle the subjects of its own academic year, and every batch-2022 subject is of 2022, so from
- * semester 3 (the 2023 cycles) on there are none.
+ * The lines the screen lists for an end-semester exam with its default filters (registered students): every batch that
+ * writes it, each with its own line, so a senior's arrear and the juniors' regular paper are two lines with one code.
  */
-export function unregisteredSubjects(semester: number): SubjectData[] {
-  if (cycleOfSemester(semester).year !== BATCH2022.year) return [];
-  return (['CSE', 'ECE'] as const).flatMap((branch) =>
-    subjectsOf(branch).filter((s) => s.semester !== semester && s.semester % 2 === semester % 2 && s.semester > semester),
-  );
+export const expectedQpLines = (exam: number): QpLine[] =>
+  (['CSE', 'ECE'] as const).flatMap((branch) => batchesInExam(exam).flatMap((batch) => qpLinesOf(branch, exam, batch)));
+
+/**
+ * Subjects that belong to the same kind of exam (odd or even semester) but that nobody writes in this one: the screen
+ * lists them under Students: Unregistered, with no batch. The app only offers a cycle the subjects of its own academic
+ * year, so they are those of the batch admitted that year: for exam 1 batch 2022's semester 3, 5 and 7 subjects, for
+ * exam 3 batch 2023's. Without a batch of that year in the data set there are none. The app leaves internships out.
+ */
+export function unregisteredSubjects(exam: number): SubjectData[] {
+  const batch = cycleOfSemester(exam).year;
+  if (!hasBatch(batch)) return [];
+  const semester = batchSemester(batch, exam);
+  return (['CSE', 'ECE'] as const).flatMap((branch) => subjectsOf(branch).filter((s) => s.semester % 2 === semester % 2 && s.semester > semester));
 }

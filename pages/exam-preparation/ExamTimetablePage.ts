@@ -108,6 +108,15 @@ export class ExamTimetablePage extends BasePage {
     await this.showCycle(cycleOfSemester(semesterNo));
   }
 
+  /**
+   * Shows the papers of one batch only (the list is filtered on screen, nothing is fetched). A paper two batches write has
+   * a line in each, with the same labels, so a line is always looked up within its batch.
+   */
+  async showBatch(batch: number): Promise<void> {
+    if ((await this.batchSelect.inputValue()) !== String(batch)) await this.batchSelect.selectOption(String(batch));
+    await expect(this.batchSelect).toHaveValue(String(batch));
+  }
+
   /* ---------- a subject's line ---------- */
 
   dateBox(code: string): Locator {
@@ -205,9 +214,10 @@ export class ExamTimetablePage extends BasePage {
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
 
   /**
-   * The semester's published timetable: each department's start date and every paper's date and session. Values
-   * already there are only checked (a different one fails: it is never overwritten); missing ones are entered, saved,
-   * and checked again after a fresh visit.
+   * The published timetable of an exam: each department's start date and every paper's date and session, batch by batch.
+   * Values already there are only checked (a different one fails: it is never overwritten); missing ones are entered,
+   * saved, and checked again after a fresh visit. A paper two batches write is dated once: the app gives both lines the
+   * same date and session.
    */
   async ensureSemester(semesterNo: number): Promise<Record<string, EnsureResult>> {
     // Since the dev change of 2026-12-21 the screen lists written (theory) papers only; practicals and projects have
@@ -232,18 +242,22 @@ export class ExamTimetablePage extends BasePage {
     result['start dates'] = startsMissing ? 'created' : 'verified';
     if (startsMissing) await this.saveStartDates();
 
-    for (const e of entries) {
-      const code = e.subject.code;
-      await expect(this.qpBox(code), `${code} needs its Q.P. code first (Question Paper Code Assignment)`).toHaveValue(e.qpCode);
-      const date = await this.dateBox(code).inputValue();
-      const session = await this.sessionSelect(code).inputValue();
-      if (date === '' && session === '') {
-        await this.dateBox(code).fill(e.examDate);
-        await this.sessionSelect(code).selectOption(e.session);
-        result[code] = 'created';
-      } else {
-        expect(`${date} ${session}`, `date and session of ${code}`).toBe(`${e.examDate} ${e.session}`);
-        result[code] = 'verified';
+    const batches = [...new Set(entries.map((e) => e.batch))];
+    for (const batch of batches) {
+      await this.showBatch(batch);
+      for (const e of entries.filter((x) => x.batch === batch)) {
+        const code = e.subject.code;
+        await expect(this.qpBox(code), `${code} needs its Q.P. code first (Question Paper Code Assignment)`).toHaveValue(e.qpCode);
+        const date = await this.dateBox(code).inputValue();
+        const session = await this.sessionSelect(code).inputValue();
+        if (date === '' && session === '') {
+          await this.dateBox(code).fill(e.examDate);
+          await this.sessionSelect(code).selectOption(e.session);
+          result[code] = 'created';
+        } else {
+          expect(`${date} ${session}`, `date and session of ${code}`).toBe(`${e.examDate} ${e.session}`);
+          result[code] ??= 'verified';
+        }
       }
     }
     if (Object.values(result).includes('created')) {
@@ -251,9 +265,12 @@ export class ExamTimetablePage extends BasePage {
       await this.openSemester(semesterNo);
       await this.showStartDates();
       for (const b of BATCH2022.branches) await expect(this.startDateBox(b.name)).toHaveValue(start);
-      for (const e of entries) {
-        await expect(this.dateBox(e.subject.code)).toHaveValue(e.examDate);
-        await expect(this.sessionSelect(e.subject.code)).toHaveValue(e.session);
+      for (const batch of batches) {
+        await this.showBatch(batch);
+        for (const e of entries.filter((x) => x.batch === batch)) {
+          await expect(this.dateBox(e.subject.code)).toHaveValue(e.examDate);
+          await expect(this.sessionSelect(e.subject.code)).toHaveValue(e.session);
+        }
       }
     }
     return result;

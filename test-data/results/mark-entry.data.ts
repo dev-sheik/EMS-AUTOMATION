@@ -1,11 +1,12 @@
+import { BATCH_YEAR } from '../../config';
 import { qpCodeOf } from '../exam-preparation/qp-codes.data';
-import { expectedRoll, regularSubjects } from '../exam-preparation/nominal-roll.data';
+import { expectedRollOf } from '../exam-preparation/nominal-roll.data';
 import { EXAM_SETTINGS } from '../setup/exam-settings.data';
 import { BATCH2022, BRANCH_CODE, BranchCode } from '../setup/programmes-branches.data';
 import { SEMESTER_GRADE_SCHEME } from '../setup/semester-grades.data';
-import { STUDENTS, StudentData, expectedRegisterNo } from '../setup/students.data';
+import { StudentData, batchAt, expectedRegisterNo } from '../setup/students.data';
 import { SubjectData, subjectByCode } from '../setup/subjects.data';
-import { AttemptCycle, SKIP_ABSENTEE_AB_CHECK, arrearsWrittenIn, externalMark, internalMark } from './marks-plan.data';
+import { AttemptCycle, SKIP_ABSENTEE_AB_CHECK, externalMark, internalMark } from './marks-plan.data';
 
 /**
  * Mark Entry (RS-04, consolidated): the marks of an exam cycle for one batch and major, as on the mark sheet. In the app
@@ -31,6 +32,8 @@ export const REAPPEAR_GRADE = String(SPECIAL['Re-appear in a subject'] ?? 'U');
 export interface MarkLine {
   student: StudentData;
   registerNo: string;
+  /** The batch whose sheet the line is on. */
+  batch: number;
   branch: BranchCode;
   subject: SubjectData;
   qpCode: string;
@@ -81,13 +84,14 @@ export function outcomeOf(subject: SubjectData, cia: number, val: number | 'AB',
   return { ese: val, total, result: 'PASS', grade: String(band?.Grade ?? ''), gradePoint: Number(band?.['Grade point'] ?? 0) };
 }
 
-function lineOf(student: StudentData, subject: SubjectData, attempt: AttemptCycle, kind: MarkLine['kind']): MarkLine {
+function lineOf(student: StudentData, batch: number, subject: SubjectData, attempt: AttemptCycle, kind: MarkLine['kind']): MarkLine {
   const cia = internalMark(student.admissionNo, subject.code);
   const external = externalMark(student.admissionNo, subject.code, attempt);
   const val = external === 'ABSENT' ? 'AB' : external;
   return {
     student,
     registerNo: expectedRegisterNo(student),
+    batch,
     branch: student.branch,
     subject,
     qpCode: qpCodeOf(subject, attempt),
@@ -100,26 +104,30 @@ function lineOf(student: StudentData, subject: SubjectData, attempt: AttemptCycl
 }
 
 /**
- * Every paper a branch writes in a cycle, in the order the screen lists them (Q.P. code, subject code, register
+ * Every paper a batch's branch writes in a cycle, in the order the screen lists them (Q.P. code, subject code, register
  * number): each student's regular subjects of the semester (none in the supplementary exam) and the arrears the plan
  * carries into the cycle (the app puts every pending arrear on the next cycle's roll by itself).
  */
-export function markLinesOf(branch: BranchCode, attempt: AttemptCycle): MarkLine[] {
-  const regular =
-    typeof attempt === 'number'
-      ? expectedRoll(branch, attempt).flatMap((l) => regularSubjects(branch, attempt).map((subject) => lineOf(l.student, subject, attempt, 'REGULAR')))
-      : [];
-  const arrears = arrearsWrittenIn(attempt)
-    .map((a) => ({ student: STUDENTS.find((s) => s.admissionNo === a.admissionNo) as StudentData, subject: subjectByCode(a.subjectCode) }))
-    .filter((a) => a.student.branch === branch)
-    .map((a) => lineOf(a.student, a.subject, attempt, 'ARREAR'));
+export function markLinesOf(branch: BranchCode, attempt: AttemptCycle, batch: number = BATCH_YEAR): MarkLine[] {
+  const roll = expectedRollOf(branch, attempt, batch);
+  const regular = roll.flatMap((l) => (l.papersTicked ? l.papers : []).map((code) => lineOf(l.student, batch, subjectByCode(code), attempt, 'REGULAR')));
+  const arrears = roll.flatMap((l) => l.arrears.map((subject) => lineOf(l.student, batch, subject, attempt, 'ARREAR')));
   return [...regular, ...arrears].sort(
     (a, b) => a.qpCode.localeCompare(b.qpCode) || a.subject.code.localeCompare(b.subject.code) || a.registerNo.localeCompare(b.registerNo, undefined, { numeric: true }),
   );
 }
 
-/** Both branches' papers of a cycle. */
-export const markLinesOfCycle = (attempt: AttemptCycle): MarkLine[] => (['CSE', 'ECE'] as const).flatMap((b) => markLinesOf(b, attempt));
+/** Both branches' papers of a batch in a cycle. */
+export const markLinesOfCycle = (attempt: AttemptCycle, batch: number = BATCH_YEAR): MarkLine[] => (['CSE', 'ECE'] as const).flatMap((b) => markLinesOf(b, attempt, batch));
+
+/**
+ * Whether the line's student moves to another batch later (a rejoin). The app lists only the students who are of the batch
+ * today, so the lines of someone who has moved disappear from the past sheets of the batch they left.
+ */
+export const movesLater = (l: Pick<MarkLine, 'student' | 'batch'>): boolean => batchAt(l.student, Number.MAX_SAFE_INTEGER) !== l.batch;
+
+/** The lines still on a past sheet once its movers have moved; the same lines when nobody of the sheet moves. */
+export const linesAfterMoves = (lines: readonly MarkLine[]): MarkLine[] => lines.filter((l) => !movesLater(l));
 
 /** The absentee gap switch lives with the marks plan (SKIP_ABSENTEE_AB_CHECK); re-exported for the page objects. */
 export { SKIP_ABSENTEE_AB_CHECK };

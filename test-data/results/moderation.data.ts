@@ -1,3 +1,5 @@
+import { BATCH_YEAR } from '../../config';
+import { batchSemester } from '../setup/batches.data';
 import { BATCH2022, BranchCode } from '../setup/programmes-branches.data';
 import { MarkLine, branchNameOf, markLinesOfCycle, outcomeOf } from './mark-entry.data';
 
@@ -9,7 +11,7 @@ import { MarkLine, branchNameOf, markLinesOfCycle, outcomeOf } from './mark-entr
  * The marks needed ("REQ.") are the larger of what the end semester minimum and the total minimum still need. Only the
  * subjects of the chosen semester count, so an arrear (a subject of an earlier semester) is never moderated.
  *
- * The marks plan's failures must stay failures, so batch 2022's moderation is never applied: each semester is Run
+ * The marks plan's failures must stay failures, so no batch's moderation is ever applied: each semester is Run
  * with the default allowance and the eligibility list is checked, nothing more. Two planned failures WOULD be eligible
  * under the default allowance of 5 (Arun Prasad's laboratory CS3006 in semester 3, 15 of 40, and Divya Lakshmi's CS7002
  * in semester 7, 25 of 60, each 5 short), so Update must never be pressed for them: the examination board declined.
@@ -64,12 +66,12 @@ function required(l: MarkLine): number | null {
 }
 
 /**
- * What Run shows for batch 2022's semester `semesterNo` (in that semester's own end-semester cycle) under the given
+ * What Run shows for a batch's own semester in an exam (for batch 2022 the exam number is the semester) under the given
  * allowance, worked out from the marks plan the same way the server does.
  */
-export function expectedModeration(semesterNo: number, maxPerSemester = DEFAULT_ALLOWANCE, maxPerSubject: number | null = null): ModerationExpectation {
+export function expectedModeration(exam: number, maxPerSemester = DEFAULT_ALLOWANCE, maxPerSubject: number | null = null, batch: number = BATCH_YEAR): ModerationExpectation {
   // Only the subjects of the semester count: arrears of earlier semesters are left out.
-  const lines = markLinesOfCycle(semesterNo).filter((l) => l.subject.semester === semesterNo);
+  const lines = markLinesOfCycle(exam, batch).filter((l) => l.subject.semester === batchSemester(batch, exam));
   const byStudent = new Map<string, MarkLine[]>();
   for (const l of lines) byStudent.set(l.student.admissionNo, [...(byStudent.get(l.student.admissionNo) ?? []), l]);
 

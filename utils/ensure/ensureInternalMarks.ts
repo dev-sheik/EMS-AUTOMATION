@@ -5,7 +5,7 @@ import { ensureNominalRoll } from './ensureNominalRoll';
 import { once } from './once';
 
 /**
- * Both branches' internal marks of a semester, as the marks plan has them. The grid is the saved nominal roll, so the
+ * The internal marks for an exam, both branches of every batch, as the marks plan has them. The grid is the saved nominal roll, so the
  * roll is ensured first (it also refuses a semester the batch has not reached). In the app the marks do not depend on
  * the tests' timetable or attendance (the internal mark is entered whole), so they are not chained here; the full flow
  * runs the tests before the marks, in real-life order.

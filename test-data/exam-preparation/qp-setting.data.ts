@@ -36,8 +36,8 @@ export interface QpPaperData {
 }
 
 /**
- * The papers of a semester's cycle: every subject on its nominal roll with its Q.P. code. Taken from the Q.P. code
- * assignment's lines, so that when arrear papers join those lines they join here too.
+ * The papers of an exam's cycle: every subject on its nominal rolls with its Q.P. code. Taken from the Q.P. code
+ * assignment's lines, so arrear papers are here too; a paper two batches write is set once.
  */
 export function qpPapersOfSemester(semester: number): QpPaperData[] {
   const seen = new Set<string>();

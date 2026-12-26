@@ -1,10 +1,11 @@
+import { batchesInExam } from '../setup/batches.data';
 import { ExamCycleData, cycleOfSemester } from '../setup/exam-settings.data';
 import { HOLIDAYS } from '../setup/holidays.data';
 import { INSTITUTION_SETTINGS } from '../setup/institution.data';
 import { BranchCode } from '../setup/programmes-branches.data';
 import { StaffData, staffByCode } from '../setup/staff.data';
 import { SubjectData } from '../setup/subjects.data';
-import { SESSION_LABEL, SessionCode, examStartDate, shortDate, timetableOfSemester } from './exam-timetable.data';
+import { SESSION_LABEL, SessionCode, TimetableEntry, examStartDate, shortDate, timetableOfSemester } from './exam-timetable.data';
 import { expectedQpLines } from './qp-codes.data';
 import { cycleTag } from './qp-setting.data';
 
@@ -21,6 +22,12 @@ import { cycleTag } from './qp-setting.data';
  *    exams start.
  * Reference numbers are typed, COE/VAL/<exam>/<subject>, so a re-run checks the same ones (the app's own running number
  * would depend on the order things were saved in).
+ *
+ * The screen has one line per batch's subject, so a paper that seniors write as an arrear with the juniors has two lines
+ * under one code, and each gets its appointment: the same examiner on the same day, for that batch's scripts. The arrear's
+ * reference number ends with the batch (COE/VAL/<exam>/<subject>-2022), as a number may be used only once in a cycle.
+ * With several batches in an exam an examiner may be wanted for two papers at once; the later one then takes the
+ * examiner's next free session.
  */
 
 export type ExaminerModeLabel = 'Theory' | 'Practical' | 'Theory and practical';
@@ -35,6 +42,8 @@ export interface ValuationDateData {
 
 export interface AppointmentData {
   subject: SubjectData;
+  /** The batch whose scripts they are. */
+  batch: number;
   branch: BranchCode;
   examiner: StaffData;
   mode: ExaminerModeLabel;
@@ -71,31 +80,68 @@ export function examinerFor(subject: SubjectData): { examiner: StaffData; mode: 
   return { examiner: staffByCode(subject.branch === 'CSE' ? 'STF001' : 'EXT001'), mode: 'Theory' };
 }
 
-/** The subjects of a semester's cycle with the students registered for each (from the Q.P. code lines: "registered / eligible"). */
-export function examinerSubjectsOfSemester(semester: number): { subject: SubjectData; registered: number }[] {
-  const out = new Map<string, { subject: SubjectData; registered: number }>();
-  for (const l of expectedQpLines(semester)) {
-    const registered = Number(l.units.split(' / ')[0]);
-    const found = out.get(l.subject.code);
-    if (found) found.registered += registered;
-    else out.set(l.subject.code, { subject: l.subject, registered });
-  }
-  return [...out.values()];
+/** One line of the screen: a batch's subject with the students registered for it. */
+export interface ExaminerSubject {
+  subject: SubjectData;
+  batch: number;
+  registered: number;
+  /** Another batch writes the same paper in the cycle, so the list has a second line with this code. */
+  shared: boolean;
+  arrear: boolean;
 }
 
-/** Every appointment of a semester's cycle, one per subject, in the order the screen lists the subjects. */
+/** The subjects of an exam's cycle with the students registered for each (from the Q.P. code lines: "registered / eligible"). */
+export function examinerSubjectsOfSemester(exam: number): ExaminerSubject[] {
+  const lines = expectedQpLines(exam);
+  return lines.map((l) => ({
+    subject: l.subject,
+    batch: l.batchYear,
+    registered: Number(l.units.split(' / ')[0]),
+    shared: lines.some((o) => o !== l && o.subject.code === l.subject.code),
+    arrear: l.arrear,
+  }));
+}
+
+/**
+ * Gives every paper a session its examiner is free in: the wanted one, else the afternoon, else the next working day. A
+ * practical also has to suit the class, which cannot be at another of its papers then. Two batches' scripts of one paper
+ * are valued together. An exam of one batch only keeps the sessions as wanted (databases conducted earlier hold them).
+ */
+function sessionFinder(exam: number, timetable: readonly TimetableEntry[]): (paper: { subject: SubjectData; batch: number; examiner: StaffData }, wanted: ValuationDateData) => ValuationDateData {
+  if (batchesInExam(exam).length === 1) return (_paper, wanted) => wanted;
+  const given = new Map<string, ValuationDateData>();
+  const engaged = new Set<string>();
+  const inClass = (e: Pick<TimetableEntry, 'subject' | 'batch'>, o: { subject: SubjectData; batch: number }) => e.subject.branch === o.subject.branch && e.batch === o.batch && e.subject.code !== o.subject.code;
+  return (paper, wanted) => {
+    const known = given.get(paper.subject.code);
+    if (known) return known;
+    const free = (slot: ValuationDateData) =>
+      !engaged.has(`${paper.examiner.code} ${slot.date} ${slot.session}`) &&
+      (paper.subject.category === 'Theory' || !timetable.some((e) => inClass(e, paper) && e.examDate === slot.date && e.session === slot.session));
+    let slot = wanted;
+    while (!free(slot)) slot = slot.session === 'FORENOON' ? { ...slot, session: 'AFTERNOON' } : { date: workingDaysAfter(slot.date, 1), session: 'FORENOON' };
+    engaged.add(`${paper.examiner.code} ${slot.date} ${slot.session}`);
+    given.set(paper.subject.code, slot);
+    return slot;
+  };
+}
+
+/** Every appointment of an exam's cycle, one per batch's subject. */
 export function appointmentsOfSemester(semester: number): AppointmentData[] {
   const tag = cycleTag(cycleOfSemester(semester));
   const letterDate = addDays(examStartDate(semester), -14);
   const timetable = timetableOfSemester(semester);
-  return examinerSubjectsOfSemester(semester).map(({ subject, registered }) => {
+  const sessionFor = sessionFinder(semester, timetable);
+  return examinerSubjectsOfSemester(semester).map(({ subject, batch, registered, shared, arrear }) => {
     const { examiner, mode } = examinerFor(subject);
     // An arrear paper not in this data set's timetable is valued with the semester's first papers.
     const entry = timetable.find((e) => e.subject.code === subject.code);
     const written = entry?.examDate ?? examStartDate(semester);
-    const dates: ValuationDateData[] =
-      subject.category === 'Theory' ? [{ date: workingDaysAfter(written, 3), session: 'FORENOON' }] : [{ date: written, session: entry?.session ?? 'FORENOON' }];
-    return { subject, branch: subject.branch, examiner, mode, refNo: `COE/VAL/${tag}/${subject.code}`, letterDate, dates, scripts: registered };
+    const wanted: ValuationDateData =
+      subject.category === 'Theory' ? { date: workingDaysAfter(written, 3), session: 'FORENOON' } : { date: written, session: entry?.session ?? 'FORENOON' };
+    const dates = [sessionFor({ subject, batch, examiner }, wanted)];
+    const refNo = `COE/VAL/${tag}/${subject.code}${shared && arrear ? `-${batch}` : ''}`;
+    return { subject, batch, branch: subject.branch, examiner, mode, refNo, letterDate, dates, scripts: registered };
   });
 }
 

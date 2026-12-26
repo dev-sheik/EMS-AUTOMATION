@@ -1,8 +1,9 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
-import { BATCH2022, MOVEMENTS, MOVEMENT_SEMESTER, MOVING_STUDENT as student, expectedRegisterNo, BREAK_FROM_SEMESTER } from '../../test-data';
-import { currentBatchSemester } from '../../utils/flow/batchSemester';
+import { BATCH2022, BREAKS, MOVEMENTS, MOVEMENT_SEMESTER, MOVING_STUDENT as student, breakExam, expectedRegisterNo, BREAK_FROM_SEMESTER, rejoinExam, rejoinMovement } from '../../test-data';
+import { currentBatchSemester, waitingForExam } from '../../utils/flow/batchSemester';
 import { StudentsPage } from '../../pages/setup/StudentsPage';
+import { ensureBreak, ensureRejoin } from '../../utils/ensure/ensureClasses';
 import { ensureStudents } from '../../utils/ensure/ensureStudents';
 import { onceConfirm } from '../../utils/confirm';
 
@@ -147,4 +148,39 @@ test.describe(`Transfer and Rejoin Handling (SU-09), batch ${BATCH_YEAR}`, () =>
     await moves.select(student.name);
     await expect(moves.historyRow(firstMove!.reference)).toContainText(firstMove!.remarks);
   });
+});
+
+/** A year away from college: the student leaves their batch and comes back with the one below, when the college gets there. */
+test.describe("Transfer and Rejoin Handling (SU-09), a year's break and the rejoin with the junior batch", () => {
+  test.describe.configure({ mode: 'serial' });
+
+  for (const b of BREAKS) {
+    const who = b.student;
+
+    test(`${who.name} of batch ${who.batch} is on a break from semester ${b.breakFrom} (recorded, or verified when already there)`, async ({ sharedPage }, testInfo) => {
+      const waiting = await waitingForExam(sharedPage, breakExam(b), `${who.name} leaves`);
+      // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+      test.skip(waiting !== null, waiting ?? '');
+      test.slow(); // the students of the batch are checked first
+      testInfo.annotations.push({ type: 'ensure', description: JSON.stringify(await ensureBreak(sharedPage, b)) });
+    });
+
+    test(`${who.name} rejoins with batch ${b.toBatch} in semester ${b.rejoinSemester}: active there with the old register number, and no longer on batch ${who.batch}'s list`, async ({ sharedPage, transferRejoinPage: moves }, testInfo) => {
+      testInfo.annotations.push({ type: 'rule', description: 'SU-09-R9' }, { type: 'rule', description: 'SH-REG-R10' });
+      const waiting = await waitingForExam(sharedPage, rejoinExam(b), `${who.name} comes back`);
+      // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+      test.skip(waiting !== null, waiting ?? '');
+      test.slow(); // the students of both batches are checked first
+      testInfo.annotations.push({ type: 'ensure', description: JSON.stringify(await ensureRejoin(sharedPage, b)) });
+
+      await moves.open();
+      await moves.show(b.toBatch, who.branch);
+      await moves.select(who.name);
+      await expect(moves.detail('Status')).toHaveText('Alive');
+      await expect(moves.detail('Register no.')).toHaveText(expectedRegisterNo(who));
+      await moves.expectHistory(rejoinMovement(b));
+      await moves.show(who.batch, who.branch);
+      await expect(moves.studentButton(who.name)).toHaveCount(0);
+    });
+  }
 });

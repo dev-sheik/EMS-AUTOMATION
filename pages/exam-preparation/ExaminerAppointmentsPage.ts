@@ -1,5 +1,5 @@
 import { Locator, Page, expect } from '@playwright/test';
-import { ExamCycleData, StaffData, SubjectData, cycleOfSemester, cycleOptionLabel } from '../../test-data';
+import { ExamCycleData, StaffData, SubjectData, batchKey, cycleOfSemester, cycleOptionLabel } from '../../test-data';
 import {
   AppointmentData,
   EXAMINER_MODE_VALUE,
@@ -125,13 +125,18 @@ export class ExaminerAppointmentsPage extends BasePage {
     return this.subjects.getByRole('row').filter({ has: this.page.getByRole('cell') });
   }
 
-  subjectRow(code: string): Locator {
-    return this.subjects.getByRole('row').filter({ has: this.page.getByRole('cell', { name: code, exact: true }) });
+  /**
+   * A subject's line. A paper that two batches write (the seniors' arrear, the juniors' regular paper) has a line for
+   * each, with the same code and no batch shown: give the scripts to value as well, the only thing that tells them apart.
+   */
+  subjectRow(code: string, scripts?: number): Locator {
+    const rows = this.subjects.getByRole('row').filter({ has: this.page.getByRole('cell', { name: code, exact: true }) });
+    return scripts === undefined ? rows : rows.filter({ has: this.page.locator('td:nth-child(5)', { hasText: new RegExp(`^\\s*${scripts}\\s*$`) }) });
   }
 
-  /** Picks a subject in the list; its appointments show on the right. */
-  async selectSubject(subject: Pick<SubjectData, 'code'>): Promise<void> {
-    const row = this.subjectRow(subject.code);
+  /** Picks a subject in the list (with its scripts when two batches write it); its appointments show on the right. */
+  async selectSubject(subject: Pick<SubjectData, 'code'>, scripts?: number): Promise<void> {
+    const row = this.subjectRow(subject.code, scripts);
     if ((await row.getAttribute('aria-selected')) !== 'true') await row.click();
     await expect(row).toHaveAttribute('aria-selected', 'true');
     await expect(this.appointments).toContainText(`Examiners · ${subject.code}`);
@@ -139,7 +144,7 @@ export class ExaminerAppointmentsPage extends BasePage {
 
   /** A subject's line without its appointments: code, mode, name and scripts. */
   async expectSubject(subject: SubjectData, scripts: number): Promise<void> {
-    const cells = this.subjectRow(subject.code).getByRole('cell');
+    const cells = this.subjectRow(subject.code, scripts).getByRole('cell');
     await expect(cells.nth(1)).toHaveText(subject.code);
     await expect(cells.nth(2)).toHaveText(subjectModeLabel(subject));
     await expect(cells.nth(3)).toHaveText(subject.name);
@@ -149,7 +154,7 @@ export class ExaminerAppointmentsPage extends BasePage {
   /** A subject's line with its first appointment: valuation dates, reference number, examiner (+ others) and phone. */
   async expectSubjectAppointment(a: AppointmentData, registered: number, others = 0): Promise<void> {
     await this.expectSubject(a.subject, registered);
-    const cells = this.subjectRow(a.subject.code).getByRole('cell');
+    const cells = this.subjectRow(a.subject.code, registered).getByRole('cell');
     await expect(cells.nth(6)).toHaveText(valuationText(a.dates));
     await expect(cells.nth(7)).toHaveText(a.refNo);
     await expect(cells.nth(8)).toHaveText(`${a.examiner.name}${others > 0 ? ` (+${others})` : ''}`);
@@ -254,7 +259,7 @@ export class ExaminerAppointmentsPage extends BasePage {
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
 
   /**
-   * Every subject of a semester's exam has its examiner appointed. Appointments already there are only checked (a
+   * Every subject of an exam has its examiner appointed, batch by batch. Appointments already there are only checked (a
    * different value fails the check: nothing is overwritten); missing ones are made through the form and saved, then
    * everything is checked again after a fresh visit.
    */
@@ -266,14 +271,15 @@ export class ExaminerAppointmentsPage extends BasePage {
 
     const result: Record<string, EnsureResult> = {};
     for (const a of appointments) {
-      await this.selectSubject(a.subject);
+      const key = batchKey(a.batch, a.subject.code);
+      await this.selectSubject(a.subject, a.scripts);
       if ((await this.card(a.examiner).count()) === 0) {
         await this.startNew();
         await this.fillForm(a);
         await this.save();
-        result[a.subject.code] = 'created';
+        result[key] = 'created';
       } else {
-        result[a.subject.code] = 'verified';
+        result[key] = 'verified';
       }
       await this.expectCard(a);
     }

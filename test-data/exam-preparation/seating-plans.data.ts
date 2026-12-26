@@ -1,17 +1,18 @@
 import { EXAM_HALLS, HallData, expectedSeatGrid, seatNumberAt } from '../setup/exam-halls.data';
 import { BATCH2022, BranchCode } from '../setup/programmes-branches.data';
-import { StudentData } from '../setup/students.data';
+import { StudentData, expectedRegisterNo } from '../setup/students.data';
+import { writersOf } from './end-semester-attendance.data';
 import { SessionCode, TimetableEntry, timetableOfSemester } from './exam-timetable.data';
-import { expectedRoll } from './nominal-roll.data';
 
 /**
  * Seating Plans and Reports (EP-09): where every student sits in each session of a semester's end-semester exam.
  *
  * The app works the plan out on the screen from the halls chosen, the pattern and the paper order, and stores it on
  * Save. The plan of the data set is the same for every written session, so each run gives the same seats:
- *  - one hall, Hall A102 (horizontal, curved numbering, two damaged seats), which holds both departments (10 students);
+ *  - one hall, Hall A102 (horizontal, curved numbering, two damaged seats), which holds both departments of one year (10
+ *    students) or, once four batches study at a time, of the two years that write on the same day (about 20);
  *  - pattern "A,B → A,B": the first paper (CSE, its Q.P. code sorts first) on the first seat of every bench, the second
- *    paper (ECE) on the second, so no two neighbours write the same paper;
+ *    paper on the second, so no two neighbours write the same paper; when one runs out the next paper takes its place;
  *  - seed None (each paper's students in register number order) and halls filled as selected.
  * Sessions with a written paper are seated; days with practicals only are held in the laboratories (Practical Exam
  * Schedules), so they get no seating plan. The expected seats are worked out below with the app's own rules
@@ -97,27 +98,32 @@ export interface ExamSessionData {
 const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 const branchName = (branch: BranchCode) => BATCH2022.branches[branch === 'CSE' ? 0 : 1].name;
 
-/** Every dated session of the semester's timetable, in date order. */
-export function examSessions(semester: number): ExamSessionData[] {
+/** Every dated session of an exam's timetable, in date order. A question paper two batches share is one paper here. */
+export function examSessions(exam: number): ExamSessionData[] {
   const bySlot = new Map<string, ExamSessionData>();
-  for (const entry of timetableOfSemester(semester)) {
+  for (const entry of timetableOfSemester(exam)) {
     // Labs, projects and viva are not dated on the exam timetable (app main 5d09268; EP-13-R4) and are held in the
     // laboratories, so they never share a seated session with a written paper (semester 3: CS3007 fell on EC3006's day).
     if (!entry.written) continue;
     const key = `${entry.examDate}|${entry.session}`;
     const slot = bySlot.get(key) ?? { date: entry.examDate, session: entry.session, papers: [], written: false };
-    // A regular paper is written by everyone on the roll; an arrear paper only by those who carry it.
-    const writers = expectedRoll(entry.subject.branch, semester).filter((line) => !entry.arrear || line.arrears.some((a) => a.code === entry.subject.code));
-    const students = writers.map((line) => ({
-      student: line.student,
-      registerNo: line.registerNo,
+    // A regular paper is written by everyone on the batch's roll; an arrear paper only by those who carry it.
+    const students = writersOf(entry, exam).map((student) => ({
+      student,
+      registerNo: expectedRegisterNo(student),
       branch: entry.subject.branch,
       branchName: branchName(entry.subject.branch),
-      section: line.student.section,
-      gender: line.student.gender === 'Male' ? ('MALE' as const) : ('FEMALE' as const),
+      section: student.section,
+      gender: student.gender === 'Male' ? ('MALE' as const) : ('FEMALE' as const),
       paperKey: entry.qpCode,
     }));
-    slot.papers.push({ entry, qpCode: entry.qpCode, students });
+    const shared = slot.papers.find((p) => p.qpCode === entry.qpCode);
+    if (shared) {
+      shared.students.push(...students);
+      if (shared.entry.arrear) shared.entry = entry;
+    } else {
+      slot.papers.push({ entry, qpCode: entry.qpCode, students });
+    }
     slot.written ||= entry.written;
     bySlot.set(key, slot);
   }
@@ -127,13 +133,13 @@ export function examSessions(semester: number): ExamSessionData[] {
 }
 
 /** The sessions that are seated: those with a written paper. */
-export const seatingSessions = (semester: number): ExamSessionData[] => examSessions(semester).filter((s) => s.written);
+export const seatingSessions = (exam: number): ExamSessionData[] => examSessions(exam).filter((s) => s.written);
 
 /** Days with practicals or project work only: held in the laboratories, no seating plan. */
-export const practicalOnlySessions = (semester: number): ExamSessionData[] => examSessions(semester).filter((s) => !s.written);
+export const practicalOnlySessions = (exam: number): ExamSessionData[] => examSessions(exam).filter((s) => !s.written);
 
 /** The exam days the date list offers: every dated day of the timetable, once. */
-export const examDays = (semester: number): string[] => [...new Set(examSessions(semester).map((s) => s.date))];
+export const examDays = (exam: number): string[] => [...new Set(examSessions(exam).map((s) => s.date))];
 
 /** All the students of a session (each writes one paper here). */
 export const sessionStudents = (session: ExamSessionData): SeatCandidate[] => session.papers.flatMap((p) => p.students);

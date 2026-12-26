@@ -4,6 +4,7 @@ import type { EnsureResult } from './ProgrammesBranchesPage';
 import { ExamCycleData, cycleOfSemester } from '../../test-data/setup/exam-settings.data';
 import { cycleOptionLabel } from '../../test-data/exam-preparation/exam-applications.data';
 import { expectedRoll } from '../../test-data/exam-preparation/nominal-roll.data';
+import { batchesInExam } from '../../test-data/setup/batches.data';
 import { PUBLICATION_STATUS, publicationDate, publicationRowLabel } from '../../test-data/setup/result-publication.data';
 
 type CycleKey = Pick<ExamCycleData, 'year' | 'semester' | 'term'>;
@@ -109,7 +110,7 @@ export class ResultPublicationPage extends BasePage {
   /* ---------- the real-time gate ---------- */
 
   /**
-   * Whether every mark of a semester's cycle is in: for each student on the semester's roll, Individual Mark Entry
+   * Whether every mark of an exam's cycle is in: for each student on its rolls (every batch), Individual Mark Entry
    * (Results) lists their papers and none of them is still "Pending". Only reads the screen. Publishing a cycle before
    * this would lock it with marks missing.
    */
@@ -124,7 +125,7 @@ export class ResultPublicationPage extends BasePage {
     await cycleSelect.selectOption((await option.getAttribute('value')) as string);
 
     const section = this.page.getByRole('region', { name: 'Individual mark entry', exact: true });
-    const students = [...expectedRoll('CSE', semesterNo), ...expectedRoll('ECE', semesterNo)];
+    const students = batchesInExam(semesterNo).flatMap((batch) => [...expectedRoll('CSE', semesterNo, batch), ...expectedRoll('ECE', semesterNo, batch)]);
     for (const s of students) {
       await this.page.locator('#ie-q').fill(s.registerNo);
       const found = this.page.waitForResponse((r) => r.request().method() === 'GET' && /\/api\/individual-marks\?/.test(r.url()));
@@ -162,7 +163,7 @@ export class ResultPublicationPage extends BasePage {
     return 'created';
   }
 
-  /** Publishes the results of a semester's end-semester cycle, on its publication date. Call only once its marks are in. */
+  /** Publishes the results of an end-semester cycle, for every batch that wrote it at once, on its publication date. Call only once its marks are in. */
   async ensureSemester(semesterNo: number): Promise<Record<string, EnsureResult>> {
     const cycle = cycleOfSemester(semesterNo);
     return { [cycle.name]: await this.ensureCycle(cycle, publicationDate(semesterNo)) };

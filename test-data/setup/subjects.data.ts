@@ -1,3 +1,4 @@
+import { PROGRAMME_SEMESTERS } from './batches.data';
 import { BranchCode } from './programmes-branches.data';
 
 export interface SubjectData {
@@ -44,8 +45,8 @@ function line(branch: BranchCode, semester: number, serial: number, name: string
 }
 
 /**
- * The whole four-year (8-semester) curriculum of batch 2022, as a real engineering college would run it: a common
- * first year, core subjects and laboratories, electives from semester 5, a mini project in semester 6 and the project
+ * The whole four-year (8-semester) curriculum, as a real engineering college would run it. Every batch of the data set
+ * studies it (each batch has its own copy of the subjects in the app, under the same codes): a common first year, core subjects and laboratories, electives from semester 5, a mini project in semester 6 and the project
  * work in semester 8. Codes are <branch><semester><serial> (CS7001 = CSE, semester 7, first subject).
  * The semester 7 and 8 codes are the ones the Staff data refers to; keep them.
  */
@@ -167,11 +168,11 @@ const ECE: SubjectData[] = [
   line('ECE', 8, 1, 'Project Work', 'project', '0-0-20-10'),
 ];
 
-/** Every subject of batch 2022, CSE first, each branch in semester and serial order. */
+/** Every subject of a batch, CSE first, each branch in semester and serial order. */
 export const SUBJECTS: readonly SubjectData[] = [...CSE, ...ECE];
 
 /** The number of semesters of the UG programme the batch is taken through. */
-export const SEMESTERS = 8;
+export const SEMESTERS = PROGRAMME_SEMESTERS;
 
 export const subjectsOf = (branch: BranchCode): SubjectData[] => SUBJECTS.filter((s) => s.branch === branch);
 

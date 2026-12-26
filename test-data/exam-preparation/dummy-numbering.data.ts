@@ -12,13 +12,14 @@ import { AttendancePaperPlan, PaperStudent, attendancePapers, presentOf } from '
  * mark entry can work it out without reading the screen:
  *
  *   From = C x 1,000,000 + B x 100,000 + S x 10,000 + N x 100 + 1
- *     C: the cycle: the semester (1-8) of an end-semester cycle, 9 for the supplementary cycle
+ *     C: the cycle: the exam number (1-8, batch 2022's semester) of an end-semester cycle, 9 for the supplementary cycle
  *     B: the subject's department: 1 CSE, 2 ECE
  *     S, N: the subject's own semester and serial (CS1003 -> 1 and 03)
  *   then the present students in register number order get From, From + 1, ...
  *
  * e.g. semester 1, CS1003, the first CSE student by register number: 1 1 1 03 01 = 1110301. A paper holds at most 99
  * students in its block, so no two papers of a cycle ever overlap (the app refuses a number another paper holds).
+ * Seniors and juniors who write one paper are numbered together, so a script's number does not give the batch away.
  */
 
 export const DUMMY_MODE = 'Ordered';
@@ -50,8 +51,15 @@ export function dummyPaperOf(paper: AttendancePaperPlan, cycle: AttemptCycle): D
   return { paper, qpCode: paper.qpCode, fromNo: numbers.length ? from : null, toNo: numbers.length ? from + numbers.length - 1 : null, numbers };
 }
 
+const numbered = new Map<AttemptCycle, DummyPaperPlan[]>();
+
 /** Every paper of a cycle (regular then arrear, see End Semester Attendance) with its numbering. */
-export const dummyPapers = (cycle: AttemptCycle): DummyPaperPlan[] => attendancePapers(cycle).map((p) => dummyPaperOf(p, cycle));
+export function dummyPapers(cycle: AttemptCycle): DummyPaperPlan[] {
+  // Worked out once per cycle: mark entry looks up the number of every script of every batch.
+  const plans = numbered.get(cycle) ?? attendancePapers(cycle).map((p) => dummyPaperOf(p, cycle));
+  numbered.set(cycle, plans);
+  return [...plans];
+}
 
 /**
  * FOR MARK ENTRY: the dummy number of a student's answer script for a subject written in a cycle, or null when the

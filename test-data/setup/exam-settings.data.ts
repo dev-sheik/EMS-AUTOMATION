@@ -68,12 +68,13 @@ export interface ExamCycleData {
   name: string;
   /** True for the cycle made current when it is added (semester 1 on a fresh system); later the flow moves it on. */
   current: boolean;
-  /** The semester batch 2022 sits in this cycle. */
+  /** The exam's number: the semester batch 2022 sits in this cycle (batch 2023 sits two semesters lower, and so on). */
   semesterNo?: number;
 }
 
 /**
- * The end-semester exam cycle of one semester of batch 2022.
+ * The end-semester exam cycle of one semester of batch 2022. The batches after it write the same exam in their own
+ * semester: semester 3's cycle is batch 2023's semester 1 (see batches.data.ts).
  *
  * The app works a student's semester out from the cycle as (cycle year - batch) x 2, plus 1 for an Odd cycle and 2 for
  * an Even one. The cycle year is therefore the academic year the exam belongs to: semester 1 is the 2022 Odd cycle
@@ -88,8 +89,8 @@ export function cycleOfSemester(semesterNo: number): ExamCycleData {
 }
 
 /**
- * The batch is taken through all 8 semesters, so there is one end-semester cycle per semester. Exam cycles cannot be
- * edited or deleted from the screen.
+ * Batch 2022 is taken through all 8 semesters, so there is one end-semester cycle per semester; every other batch writes in
+ * the same ones. Exam cycles cannot be edited or deleted from the screen.
  *
  * Which cycle is current moves forward as the batch does (the full flow makes each semester's cycle current before
  * working in it), so the data set does not pin it: a fresh system starts at semester 1, which is made current when it is

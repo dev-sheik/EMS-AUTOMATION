@@ -1,5 +1,5 @@
-import { BATCH2022 } from '../setup/programmes-branches.data';
-import { STUDENTS, StudentData } from '../setup/students.data';
+import { BATCH_YEAR } from '../../config';
+import { ALL_STUDENTS, StudentData, batchAt } from '../setup/students.data';
 import { AttemptCycle } from './marks-plan.data';
 import { MarkLine, SheetResult, branchNameOf, markLinesOf } from './mark-entry.data';
 
@@ -21,18 +21,18 @@ export const INDIVIDUAL_HEADINGS = ['Sem', 'Code', 'Name', 'Status', 'Cr.', 'CIA
 
 /** A student's papers in a cycle, in the screen's order (semester, serial, code): arrears of earlier semesters first. */
 export function papersOfStudent(student: StudentData, attempt: AttemptCycle): MarkLine[] {
-  return markLinesOf(student.branch, attempt)
+  return markLinesOf(student.branch, attempt, attempt === 'SUPPLEMENTARY' ? BATCH_YEAR : batchAt(student, attempt))
     .filter((l) => l.student.admissionNo === student.admissionNo)
     .sort((a, b) => a.subject.semester - b.subject.semester || a.subject.serial - b.subject.serial || a.subject.code.localeCompare(b.subject.code));
 }
 
-/** The students who write anything in a cycle (everyone in a semester's own cycle; only those with arrears in a supplementary one). */
-export const studentsOfCycle = (attempt: AttemptCycle): StudentData[] => STUDENTS.filter((s) => papersOfStudent(s, attempt).length > 0);
+/** The students of every batch who write anything in a cycle (everyone in an end-semester exam; only those with arrears in a supplementary one). */
+export const studentsOfCycle = (attempt: AttemptCycle): StudentData[] => ALL_STUDENTS.filter((s) => papersOfStudent(s, attempt).length > 0);
 
-/** The student card above the table. */
-export const studentCard = (student: StudentData, semesterNo: number) => ({
+/** The student card above the table: the batch is the one the student is in today (batch 2022 unless another is given). */
+export const studentCard = (student: StudentData, semesterNo: number, batch: number = BATCH_YEAR) => ({
   Programme: branchNameOf(student.branch),
-  Batch: String(BATCH2022.year),
+  Batch: String(batch),
   Semester: String(semesterNo),
   'Roll no.': student.rollNo,
 });

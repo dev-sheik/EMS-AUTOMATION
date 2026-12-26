@@ -1,5 +1,7 @@
+import { BATCH_YEAR } from '../../config';
+import { batchSemester, isBatchInExam } from '../setup/batches.data';
 import { BATCH2022, BranchCode } from '../setup/programmes-branches.data';
-import { StudentData, expectedRegisterNo, studentsOf } from '../setup/students.data';
+import { StudentData, classOf, expectedRegisterNo } from '../setup/students.data';
 import { SubjectData, subjectByCode, subjectsOfSemester } from '../setup/subjects.data';
 import { AttemptCycle, arrearsWrittenIn } from '../results/marks-plan.data';
 
@@ -9,7 +11,7 @@ import { AttemptCycle, arrearsWrittenIn } from '../results/marks-plan.data';
  * In a real college the roll is built at the start of every semester's exam: "Auto" puts each student on the regular
  * (Common) subjects of their semester, the roll is checked and saved. Electives (Optional subjects) are not put on by
  * Auto; a student adds them as improvement / additional courses. Everything below is worked out from the curriculum and
- * student data, so the same data serves every semester.
+ * student data, so the same data serves every exam and every batch: each batch and branch has a roll of its own.
  */
 
 /** One student's line on the saved roll. */
@@ -43,17 +45,20 @@ export const electives = (branch: BranchCode, semester: number): SubjectData[] =
   subjectsOfSemester(branch, semester).filter((s) => s.type === 'Optional');
 
 /**
- * The roll Auto builds for a branch in a semester, in the order the screen lists it (section, then roll number).
- * Every student of the batch is on it: the semester-7 transfer and rejoin keep Meena Kumari on the CSE roll from
- * semester 7, and she was on the rolls of semesters 1 to 6 because the moves are recorded only when semester 7 starts.
+ * The roll Auto builds for a batch's branch in an exam (for batch 2022 the exam number is its semester), in the order the
+ * screen lists it (section, roll number, admission number). The whole class is on it: the semester-7 transfer and rejoin
+ * keep Meena Kumari on batch 2022's CSE roll from semester 7, and she was on the rolls of semesters 1 to 6 because the
+ * moves are recorded only when semester 7 starts. A batch that does not study at the time of the exam has no roll.
  */
-export function expectedRoll(branch: BranchCode, semester: number): RollLine[] {
+export function expectedRoll(branch: BranchCode, exam: number, batch: number = BATCH_YEAR): RollLine[] {
+  if (!isBatchInExam(batch, exam)) return [];
+  const semester = batchSemester(batch, exam);
   const regular = regularSubjects(branch, semester);
   const regularFee = regular.reduce((n, s) => n + s.examFee, 0);
-  return [...studentsOf(branch)]
+  return classOf(branch, batch, semester)
     .sort((a, b) => a.section.localeCompare(b.section) || a.rollNo.localeCompare(b.rollNo) || a.admissionNo.localeCompare(b.admissionNo))
     .map((student) => {
-      const arrears = arrearPapersOf(student.admissionNo, semester);
+      const arrears = arrearPapersOf(student.admissionNo, exam);
       return {
         student,
         registerNo: expectedRegisterNo(student),
@@ -68,11 +73,11 @@ export function expectedRoll(branch: BranchCode, semester: number): RollLine[] {
 }
 
 /**
- * The arrears a student writes at a semester's exam, from the marks plan: the app puts every paper failed (or missed)
- * at the previous exam on the next roll by itself, and Auto keeps them.
+ * The arrears a student writes at an exam, from the marks plan: the app puts every paper failed (or missed) at the
+ * previous exam on the next roll by itself, and Auto keeps them.
  */
-export const arrearPapersOf = (admissionNo: string, semester: AttemptCycle): SubjectData[] =>
-  arrearsWrittenIn(semester)
+export const arrearPapersOf = (admissionNo: string, exam: AttemptCycle): SubjectData[] =>
+  arrearsWrittenIn(exam)
     .filter((a) => a.admissionNo === admissionNo)
     .map((a) => subjectByCode(a.subjectCode))
     .sort((a, b) => a.semester - b.semester || a.code.localeCompare(b.code));
@@ -94,13 +99,13 @@ export function expectedSupplementaryRoll(branch: BranchCode): RollLine[] {
   });
 }
 
-/** The roll of a branch in a cycle: a semester's end-semester exam, or the supplementary one. */
-export const expectedRollOf = (branch: BranchCode, attempt: AttemptCycle): RollLine[] =>
-  attempt === 'SUPPLEMENTARY' ? expectedSupplementaryRoll(branch) : expectedRoll(branch, attempt);
+/** The roll of a batch's branch in a cycle: an end-semester exam, or the supplementary one (the graduating batch only). */
+export const expectedRollOf = (branch: BranchCode, attempt: AttemptCycle, batch: number = BATCH_YEAR): RollLine[] =>
+  attempt === 'SUPPLEMENTARY' ? expectedSupplementaryRoll(branch) : expectedRoll(branch, attempt, batch);
 
 /** What the line above the roll says: "N students · M registrations · fees payable Rs. X". */
-export function rollSummary(branch: BranchCode, semester: AttemptCycle): { students: number; registrations: number; fees: number } {
-  const roll = expectedRollOf(branch, semester);
+export function rollSummary(branch: BranchCode, attempt: AttemptCycle, batch: number = BATCH_YEAR): { students: number; registrations: number; fees: number } {
+  const roll = expectedRollOf(branch, attempt, batch);
   return {
     students: roll.length,
     registrations: roll.reduce((n, l) => n + l.subjects, 0),

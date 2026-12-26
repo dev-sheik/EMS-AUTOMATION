@@ -63,15 +63,15 @@ export class ExamApplicationFormsPage extends BasePage {
     await expect(this.page.getByText('Loading…')).toHaveCount(0);
   }
 
-  /** Picks the exam cycle, batch 2022, the branch and the kind of application, waiting for the forms of that choice. */
-  async show(cycle: ExamCycleData, branch: BranchCode, kind: 'Both' | 'Regular' | 'Arrear' = 'Both'): Promise<void> {
+  /** Picks the exam cycle, the batch (2022 unless another is given), the branch and the kind of application, waiting for the forms of that choice. */
+  async show(cycle: ExamCycleData, branch: BranchCode, kind: 'Both' | 'Regular' | 'Arrear' = 'Both', batch: number = BATCH2022.year): Promise<void> {
     const cycleOption = this.cycleSelect.locator('option', { hasText: new RegExp(`^${escape(cycleOptionLabel(cycle))}( \\(current\\))?$`) });
     await expect(cycleOption, `cycle ${cycle.name} must be offered`).toHaveCount(1);
     await this.choose(this.cycleSelect, (await cycleOption.getAttribute('value')) as string);
 
     const branchOption = this.branchSelect.locator('option', { hasText: new RegExp(`^${escape(BRANCH_NAME[branch])}$`) });
     await this.choose(this.branchSelect, (await branchOption.getAttribute('value')) as string);
-    await this.choose(this.batchSelect, String(BATCH2022.year));
+    await this.choose(this.batchSelect, String(batch));
     await this.choose(this.kindSelect, kind.toUpperCase() === 'BOTH' ? 'BOTH' : kind.toUpperCase());
   }
 
@@ -84,9 +84,9 @@ export class ExamApplicationFormsPage extends BasePage {
     await expect(this.page.getByText('Loading…')).toHaveCount(0);
   }
 
-  async openForms(semesterNo: number, branch: BranchCode, kind: 'Both' | 'Regular' | 'Arrear' = 'Both'): Promise<void> {
+  async openForms(semesterNo: number, branch: BranchCode, kind: 'Both' | 'Regular' | 'Arrear' = 'Both', batch: number = BATCH2022.year): Promise<void> {
     await this.open();
-    await this.show(cycleOfSemester(semesterNo), branch, kind);
+    await this.show(cycleOfSemester(semesterNo), branch, kind, batch);
   }
 
   /* ---------- the list ---------- */

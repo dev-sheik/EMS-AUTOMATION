@@ -16,7 +16,10 @@ export interface NodeData {
   shortName: string;
 }
 
-/** The one data set every module's automation builds on. Batch is always 2022. */
+/**
+ * The level, category and branches every module's automation builds on, entered for batch 2022. Each later batch
+ * (EMS_BATCHES) takes the same ones over, under the same regulation.
+ */
 export const BATCH2022 = {
   year: BATCH_YEAR,
   level: {

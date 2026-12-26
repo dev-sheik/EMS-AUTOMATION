@@ -1,5 +1,5 @@
 import { Locator, Page, expect } from '@playwright/test';
-import { BATCH2022, ExamCycleData, cycleOfSemester, cycleOptionLabel } from '../../test-data';
+import { BATCH2022, ExamCycleData, batchKey, batchSemester, batchesInExam, cycleOfSemester, cycleOptionLabel } from '../../test-data';
 import { AnalysisLine, DEFAULT_ALLOWANCE, DEGREE, MODERATION_TEXT, ModerationExpectation, ModerationLine, expectedModeration } from '../../test-data/results/moderation.data';
 import { onceConfirm } from '../../utils/confirm';
 import { BasePage } from '../BasePage';
@@ -80,11 +80,11 @@ export class ModerationPage extends BasePage {
     return (await option.getAttribute('value')) as string;
   }
 
-  /** Picks the cycle, batch 2022, the degree, the semester and the allowances (the default ones unless given). */
-  async choose(cycle: ExamCycleData, semesterNo: number, maxPerSemester = DEFAULT_ALLOWANCE, maxPerSubject: number | null = null): Promise<void> {
+  /** Picks the cycle, the batch (2022 unless another is given), the degree, the batch's semester and the allowances (the default ones unless given). */
+  async choose(cycle: ExamCycleData, semesterNo: number, maxPerSemester = DEFAULT_ALLOWANCE, maxPerSubject: number | null = null, batch: number = BATCH2022.year): Promise<void> {
     const value = await this.cycleValue(cycle);
     if ((await this.cycleSelect.inputValue()) !== value) await this.cycleSelect.selectOption(value);
-    if ((await this.batchSelect.inputValue()) !== String(BATCH2022.year)) await this.batchSelect.selectOption(String(BATCH2022.year));
+    if ((await this.batchSelect.inputValue()) !== String(batch)) await this.batchSelect.selectOption(String(batch));
     const degree = await this.degreeSelect.locator('option', { hasText: DEGREE }).first().getAttribute('value');
     if ((await this.degreeSelect.inputValue()) !== degree) await this.degreeSelect.selectOption(degree as string);
     if ((await this.semesterSelect.inputValue()) !== String(semesterNo)) await this.semesterSelect.selectOption(String(semesterNo));
@@ -201,14 +201,22 @@ export class ModerationPage extends BasePage {
   /* ---------- ensure: there is nothing to create, only to verify ---------- */
 
   /**
-   * A semester's moderation as batch 2022's examination board decided it: Run with the default allowance shows exactly
-   * the students the plan makes eligible, and NO moderation is applied (the planned failures stay failures). An applied
-   * run fails the check rather than being reversed: it would mean marks the plan does not have.
+   * An exam's moderation as the examination board decided it, batch by batch (each in its own semester): Run with the
+   * default allowance shows exactly the students the plan makes eligible, and NO moderation is applied (the planned
+   * failures stay failures). An applied run fails the check rather than being reversed: it would mean marks the plan
+   * does not have.
    */
-  async ensureSemester(semesterNo: number, cycle = cycleOfSemester(semesterNo)): Promise<Record<string, EnsureResult>> {
-    await this.runSemester(semesterNo, DEFAULT_ALLOWANCE, null, cycle);
-    await expect(this.appliedBadge, `no moderation may be applied to semester ${semesterNo}: the marks plan has none`).toHaveCount(0);
-    await this.expectResult(expectedModeration(semesterNo));
-    return { [`semester ${semesterNo} moderation (none applied)`]: 'verified' };
+  async ensureSemester(exam: number): Promise<Record<string, EnsureResult>> {
+    const result: Record<string, EnsureResult> = {};
+    for (const batch of batchesInExam(exam)) {
+      const semesterNo = batchSemester(batch, exam);
+      await this.open();
+      await this.choose(cycleOfSemester(exam), semesterNo, DEFAULT_ALLOWANCE, null, batch);
+      await this.run();
+      await expect(this.appliedBadge, `no moderation may be applied to semester ${semesterNo} of batch ${batch}: the marks plan has none`).toHaveCount(0);
+      await this.expectResult(expectedModeration(exam, DEFAULT_ALLOWANCE, null, batch));
+      result[batchKey(batch, `semester ${semesterNo} moderation (none applied)`)] = 'verified';
+    }
+    return result;
   }
 }

@@ -9,6 +9,7 @@ import {
   abstractText,
   attendancePapers,
   paperDateText,
+  paperNameText,
 } from '../../test-data/exam-preparation/end-semester-attendance.data';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
 import { PaperScreenPage } from './PaperScreenPage';
@@ -71,7 +72,7 @@ export class EndSemesterAttendancePage extends PaperScreenPage {
    */
   async expectPaperRow(paper: AttendancePaperPlan, taken: boolean): Promise<void> {
     const cells = this.paperRow(paper.qpCode).getByRole('cell');
-    await expect(cells.nth(1)).toHaveText(paper.subject.name);
+    await expect(cells.nth(1)).toHaveText(paperNameText(paper.subject.name));
     if (paper.timetable) await expect(cells.nth(2)).toHaveText(paperDateText(paper.timetable));
     const absent = absenteesOf(paper).length;
     await expect(cells.nth(3)).toHaveText(String(paper.students.length));

@@ -107,7 +107,8 @@ export class QuestionPaperCodeAssignmentPage extends BasePage {
       await expect(cells.nth(2)).toHaveText(new RegExp(`^${l.batchYear}${l.arrear ? '\\s*Arrear' : ''}$`));
       await expect(cells.nth(3)).toHaveText(l.subject.name);
       await expect(cells.nth(4)).toHaveText(String(l.subject.semester));
-      await expect(cells.nth(5)).toHaveText(l.units);
+      // "registered / eligible": eligible counts the class as it is today, so it can have grown since the exam.
+      await expect(cells.nth(5)).toHaveText(new RegExp(`^(${[l.units, l.laterUnits ?? l.units].map(escape).join('|')})$`));
       await expect(cells.nth(6)).toHaveText(l.subject.code);
       await expect(this.codeBox(l)).toHaveValue(withCodes ? l.qpCode : '');
     }
@@ -138,7 +139,8 @@ export class QuestionPaperCodeAssignmentPage extends BasePage {
         result[l.subject.code] = 'created';
       } else {
         expect(current, `Q.P. code of ${l.subject.code}`).toBe(l.qpCode);
-        result[l.subject.code] = 'verified';
+        // Two batches' lines of one subject share the code: typing it on the first line filled the second.
+        result[l.subject.code] ??= 'verified';
       }
     }
     if (Object.values(result).includes('created')) {
@@ -146,7 +148,7 @@ export class QuestionPaperCodeAssignmentPage extends BasePage {
       await this.openSemester(semesterNo);
     }
     await this.expectLines(lines);
-    await this.expectSummary(lines.length, lines.length, 0);
+    await this.expectSummary(lines.length, new Set(lines.map((l) => l.subject.code)).size, 0);
     return result;
   }
 }

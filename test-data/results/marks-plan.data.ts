@@ -1,9 +1,11 @@
-import { STUDENTS, StudentData, admissionNoOf } from '../setup/students.data';
+import { BATCH_YEAR } from '../../config';
+import { ExamNo, hasBatch } from '../setup/batches.data';
+import { ALL_STUDENTS, StudentData, admissionNoOf, firstExamOf, studentByAdmissionNo } from '../setup/students.data';
 import { SubjectData, subjectByCode } from '../setup/subjects.data';
 
 /**
- * The marks plan of batch 2022: what every student scores in every paper and attempt, so each run of the whole life of
- * the batch ends in the same results, arrears and classification. Every results module reads its marks from here.
+ * The marks plan: what every student of every batch scores in every paper and attempt, so each run ends in the same
+ * results, arrears and classification. Every results module reads its marks from here.
  *
  * Marks are given on the subject's own scales: internal out of `internalMax` (passing `internalMin`), external (the end
  * semester examination) out of `externalMax` (passing `externalMin`), total out of `totalMax` (passing `totalMin`).
@@ -16,13 +18,16 @@ import { SubjectData, subjectByCode } from '../setup/subjects.data';
  * semester", apps/server/src/nominal-roll/arrears.ts), so every retake below is in the next cycle.
  */
 
-/** Where an attempt is written: the end-semester cycle of a semester (1–8), or the supplementary exam after semester 8. */
-export type AttemptCycle = number | 'SUPPLEMENTARY';
+/**
+ * Where an attempt is written: the exam number (1–8, see batches.data: for batch 2022 it is also the semester), or the
+ * supplementary exam after the eighth.
+ */
+export type AttemptCycle = ExamNo;
 
 export interface PlannedOutcome {
   admissionNo: string;
   subjectCode: string;
-  /** Each attempt in order; the first is the regular one, in the subject's own semester. */
+  /** Each attempt in order; the first is the regular one, in the exam of the subject's own semester. */
   attempts: { cycle: AttemptCycle; result: 'PASS' | 'FAIL' | 'ABSENT'; external?: number }[];
   why: string;
 }
@@ -36,7 +41,8 @@ export interface PlannedOutcome {
  */
 export const SKIP_ABSENTEE_AB_CHECK = true;
 
-const PLAN: readonly PlannedOutcome[] = [
+/** What happens to batch 2022 whether or not other batches study beside it. */
+const BATCH_2022_PLAN: readonly PlannedOutcome[] = [
   {
     admissionNo: admissionNoOf('CSE', 3), // Bharath Kumar
     subjectCode: 'CS1003',
@@ -72,7 +78,7 @@ const PLAN: readonly PlannedOutcome[] = [
       { cycle: 6, result: 'FAIL', external: 27 },
       { cycle: 7, result: 'PASS', external: 36 },
     ],
-    why: 'a repeated failure: failed in semester 5 and again as an arrear in semester 6, cleared in semester 7',
+    why: 'a repeated failure: failed in semester 5 and again as an arrear in semester 6, cleared in semester 7 (with batch 2023, which writes it as a regular paper in that exam)',
   },
   {
     admissionNo: admissionNoOf('CSE', 4), // Divya Lakshmi
@@ -85,6 +91,49 @@ const PLAN: readonly PlannedOutcome[] = [
     why: 'still pending after semester 8: cleared in the supplementary examination',
   },
 ];
+
+/**
+ * Arrears between batches. Each is failed twice, so that the third attempt falls in the exam where the batch below writes
+ * the same subject as its regular paper: seniors and juniors then write one question paper, on one day, together.
+ * Only between neighbouring batches: their papers are on alternate days, so nobody has two papers in one session.
+ */
+const SHARED_PAPER_PLAN: readonly PlannedOutcome[] = [
+  {
+    admissionNo: admissionNoOf('CSE', 3), // Bharath Kumar
+    subjectCode: 'CS2002',
+    attempts: [
+      { cycle: 2, result: 'FAIL', external: 20 },
+      { cycle: 3, result: 'FAIL', external: 23 },
+      { cycle: 4, result: 'PASS', external: 35 },
+    ],
+    why: "batch 2022's arrear, cleared with batch 2023 (its semester 2 paper)",
+  },
+  {
+    admissionNo: admissionNoOf('ECE', 3, 2023), // Balaji Krishnan
+    subjectCode: 'EC1002',
+    attempts: [
+      { cycle: 3, result: 'FAIL', external: 21 },
+      { cycle: 4, result: 'FAIL', external: 24 },
+      { cycle: 5, result: 'PASS', external: 37 },
+    ],
+    why: "batch 2023's arrear, cleared with batch 2024 (its semester 1 paper)",
+  },
+  {
+    admissionNo: admissionNoOf('CSE', 3, 2024), // Gokul Nath
+    subjectCode: 'CS1002',
+    attempts: [
+      { cycle: 5, result: 'FAIL', external: 19 },
+      { cycle: 6, result: 'FAIL', external: 25 },
+      { cycle: 7, result: 'PASS', external: 36 },
+    ],
+    why: "batch 2024's arrear, cleared with batch 2025 (its semester 1 paper)",
+  },
+];
+
+/** The outcomes of the batches in the data set; the arrears between batches need a second batch. */
+const PLAN: readonly PlannedOutcome[] = [...BATCH_2022_PLAN, ...(hasBatch(BATCH_YEAR + 1) ? SHARED_PAPER_PLAN : [])].filter((p) =>
+  ALL_STUDENTS.some((s) => s.admissionNo === p.admissionNo),
+);
 
 /** The plan as the run expects it: with the absentee gap skipped, nothing is planned after an absence. */
 export const PLANNED_OUTCOMES: readonly PlannedOutcome[] = SKIP_ABSENTEE_AB_CHECK
@@ -106,6 +155,40 @@ const ABILITY: Record<string, number> = {
   [admissionNoOf('ECE', 2)]: 0.88, // Priya Dharshini: distinction
   [admissionNoOf('ECE', 3)]: 0.64, // Naveen Kumar: absent once
   [admissionNoOf('ECE', 4)]: 0.72, // Gayathri Devi: failed twice
+  [admissionNoOf('CSE', 7)]: 0.79, // Vasanth Kumar: lateral entry in semester 3
+
+  [admissionNoOf('CSE', 1, 2023)]: 0.84, // Hari Prakash
+  [admissionNoOf('CSE', 2, 2023)]: 0.91, // Kavya Shree
+  [admissionNoOf('CSE', 3, 2023)]: 0.73, // Dinesh Kumar
+  [admissionNoOf('CSE', 4, 2023)]: 0.8, // Abinaya Sri
+  [admissionNoOf('CSE', 5, 2023)]: 0.76, // Manoj Prabhu: away for a year, rejoins with batch 2024
+  [admissionNoOf('CSE', 6, 2023)]: 0.69, // Swathi Priya
+  [admissionNoOf('ECE', 1, 2023)]: 0.77, // Vignesh Waran
+  [admissionNoOf('ECE', 2, 2023)]: 0.89, // Janani Selvi
+  [admissionNoOf('ECE', 3, 2023)]: 0.65, // Balaji Krishnan: failed twice
+  [admissionNoOf('ECE', 4, 2023)]: 0.82, // Nithya Kala
+
+  [admissionNoOf('CSE', 1, 2024)]: 0.71, // Praveen Raj
+  [admissionNoOf('CSE', 2, 2024)]: 0.87, // Deepika Rani
+  [admissionNoOf('CSE', 3, 2024)]: 0.63, // Gokul Nath: failed twice
+  [admissionNoOf('CSE', 4, 2024)]: 0.92, // Ishwarya Lakshmi
+  [admissionNoOf('CSE', 5, 2024)]: 0.74, // Surya Narayanan
+  [admissionNoOf('CSE', 6, 2024)]: 0.81, // Monisha Devi
+  [admissionNoOf('ECE', 1, 2024)]: 0.78, // Akash Selvan
+  [admissionNoOf('ECE', 2, 2024)]: 0.85, // Revathi Sri
+  [admissionNoOf('ECE', 3, 2024)]: 0.68, // Mukesh Babu
+  [admissionNoOf('ECE', 4, 2024)]: 0.9, // Yamini Priya
+
+  [admissionNoOf('CSE', 1, 2025)]: 0.79, // Naresh Kannan
+  [admissionNoOf('CSE', 2, 2025)]: 0.88, // Bhavani Shree
+  [admissionNoOf('CSE', 3, 2025)]: 0.7, // Tamil Selvan
+  [admissionNoOf('CSE', 4, 2025)]: 0.93, // Keerthana Devi
+  [admissionNoOf('CSE', 5, 2025)]: 0.75, // Rohit Krishna
+  [admissionNoOf('CSE', 6, 2025)]: 0.83, // Oviya Sri
+  [admissionNoOf('ECE', 1, 2025)]: 0.72, // Lokesh Waran
+  [admissionNoOf('ECE', 2, 2025)]: 0.86, // Harini Priya
+  [admissionNoOf('ECE', 3, 2025)]: 0.8, // Sanjay Vel
+  [admissionNoOf('ECE', 4, 2025)]: 0.91, // Preethi Lakshmi
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -121,7 +204,7 @@ export const plannedOutcome = (admissionNo: string, subjectCode: string): Planne
 
 /** The internal mark (out of internalMax). Always a pass: the planned failures are all in the end-semester exam. */
 export function internalMark(admissionNo: string, subjectCode: string): number {
-  const student = STUDENTS.find((s) => s.admissionNo === admissionNo) as StudentData;
+  const student = studentByAdmissionNo(admissionNo);
   const subject = subjectByCode(subjectCode);
   const fraction = clamp((ABILITY[admissionNo] ?? 0.75) + wobble(student, subject) + 0.04, 0.55, 0.98);
   return Math.max(subject.internalMin, Math.round(subject.internalMax * fraction));
@@ -129,12 +212,12 @@ export function internalMark(admissionNo: string, subjectCode: string): number {
 
 /**
  * The external mark (out of externalMax) of one attempt, or 'ABSENT'. `cycle` is where it is written; a paper with no
- * planned outcome is written once, in its own semester, and passed.
+ * planned outcome is written once, in the exam of its own semester, and passed.
  */
 export function externalMark(admissionNo: string, subjectCode: string, cycle: AttemptCycle): number | 'ABSENT' {
   const planned = plannedOutcome(admissionNo, subjectCode)?.attempts.find((a) => a.cycle === cycle);
   if (planned) return planned.result === 'ABSENT' ? 'ABSENT' : (planned.external as number);
-  const student = STUDENTS.find((s) => s.admissionNo === admissionNo) as StudentData;
+  const student = studentByAdmissionNo(admissionNo);
   const subject = subjectByCode(subjectCode);
   const fraction = clamp((ABILITY[admissionNo] ?? 0.75) + wobble(student, subject), 0.55, 0.97);
   const mark = Math.round(subject.externalMax * fraction);
@@ -148,10 +231,10 @@ export function arrearsWrittenIn(cycle: AttemptCycle): { admissionNo: string; su
   return PLANNED_OUTCOMES.filter((p) => p.attempts.slice(1).some((a) => a.cycle === cycle)).map((p) => ({ admissionNo: p.admissionNo, subjectCode: p.subjectCode }));
 }
 
-/** Whether a paper is passed by the end of a cycle (its regular attempt counts from its own semester). */
+/** Whether a paper is passed by the end of a cycle (its regular attempt counts from the exam of its own semester). */
 export function passedBy(admissionNo: string, subjectCode: string, cycle: AttemptCycle): boolean {
   const order = (c: AttemptCycle) => (c === 'SUPPLEMENTARY' ? 9 : c);
   const planned = plannedOutcome(admissionNo, subjectCode);
-  if (!planned) return subjectByCode(subjectCode).semester <= order(cycle);
+  if (!planned) return firstExamOf(studentByAdmissionNo(admissionNo), subjectByCode(subjectCode).semester) <= order(cycle);
   return planned.attempts.some((a) => a.result === 'PASS' && order(a.cycle) <= order(cycle));
 }

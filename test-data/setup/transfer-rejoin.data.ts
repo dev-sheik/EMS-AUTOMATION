@@ -1,6 +1,7 @@
 import { BATCH_YEAR } from '../../config';
+import { examOfSemester } from './batches.data';
 import { BranchCode } from './programmes-branches.data';
-import { STUDENTS, StudentData, admissionNoOf } from './students.data';
+import { BREAKS, BreakData, STUDENTS, StudentData, admissionNoOf } from './students.data';
 
 /**
  * A transfer or rejoin is kept as permanent history and cannot be deleted from the screen, so this module never adds
@@ -38,3 +39,27 @@ export const MOVEMENTS: readonly MovementData[] = [
 ];
 
 export const BREAK_FROM_SEMESTER = 6;
+
+/* ---------- a year's break, then a rejoin with the junior batch ---------- */
+
+/** The exam before which the break starts: the first one the student does not write with the batch they leave. */
+export const breakExam = (b: BreakData): number => examOfSemester(b.student.batch, b.breakFrom);
+
+/** The exam the student writes first after coming back, with the junior batch. */
+export const rejoinExam = (b: BreakData): number => examOfSemester(b.toBatch, b.rejoinSemester);
+
+/** The breaks that start, and the rejoins that happen, when the college moves on to an exam. */
+export const breaksStartingAt = (exam: number): BreakData[] => BREAKS.filter((b) => breakExam(b) === exam);
+export const rejoinsAt = (exam: number): BreakData[] => BREAKS.filter((b) => rejoinExam(b) === exam);
+
+/** The rejoin as it is recorded: in July, when the junior batch starts the semester. */
+export const rejoinMovement = (b: BreakData): MovementData => ({
+  reference: `E2E-RJ-${b.student.admissionNo}`,
+  type: 'Rejoin',
+  from: b.student.branch,
+  to: b.student.branch,
+  movedOn: `${b.toBatch + Math.floor((b.rejoinSemester - 1) / 2)}-07-14`,
+  toYear: b.toBatch,
+  semester: b.rejoinSemester,
+  remarks: `Rejoined with batch ${b.toBatch} after a year's break`,
+});

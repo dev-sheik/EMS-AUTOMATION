@@ -1,5 +1,5 @@
 import { Locator, Page, expect } from '@playwright/test';
-import { ExamCycleData, StudentData, cycleOfSemester, cycleOptionLabel, expectedRegisterNo } from '../../test-data';
+import { BATCH2022, ExamCycleData, StudentData, batchAt, batchKey, cycleOfSemester, cycleOptionLabel, expectedRegisterNo, studentSemester } from '../../test-data';
 import { AttemptCycle } from '../../test-data/results/marks-plan.data';
 import { MarkLine, SKIP_ABSENTEE_AB_CHECK, isBlankAbsentee } from '../../test-data/results/mark-entry.data';
 import { INDIVIDUAL_HEADINGS, RESULT_LABEL, papersOfStudent, shown, studentCard, studentsOfCycle } from '../../test-data/results/individual-mark-entry.data';
@@ -100,12 +100,17 @@ export class IndividualMarkEntryPage extends BasePage {
     return this.dataRows.filter({ has: this.page.getByRole('cell', { name: code, exact: true }) });
   }
 
-  /** The student card: name, register number, programme, batch, semester and roll number. */
-  async expectStudent(student: StudentData, semesterNo?: number): Promise<void> {
+  /**
+   * The student card: name, register number, programme, batch, semester and roll number. The app shows the batch the
+   * student is in today, so for a student who has moved since the exam any of the batches given is right.
+   */
+  async expectStudent(student: StudentData, semesterNo?: number, batches: readonly number[] = [BATCH2022.year]): Promise<void> {
     await expect(this.studentPanel).toContainText(student.name);
     await expect(this.studentPanel).toContainText(expectedRegisterNo(student));
+    await expect(this.studentPanel, 'Batch').toContainText(new RegExp(`Batch(${batches.join('|')})`));
     const card = studentCard(student, semesterNo ?? 0);
     for (const [label, value] of Object.entries(card)) {
+      if (label === 'Batch') continue;
       if (label === 'Semester' && semesterNo === undefined) continue;
       await expect(this.studentPanel, label).toContainText(`${label}${value}`);
     }
@@ -165,7 +170,8 @@ export class IndividualMarkEntryPage extends BasePage {
   async ensureStudent(attempt: AttemptCycle, cycle: ExamCycleData, student: StudentData): Promise<EnsureResult> {
     const lines = papersOfStudent(student, attempt);
     await this.openStudent(cycle, student);
-    await this.expectStudent(student, typeof attempt === 'number' ? attempt : undefined);
+    const then = typeof attempt === 'number' ? batchAt(student, attempt) : BATCH2022.year;
+    await this.expectStudent(student, typeof attempt === 'number' ? studentSemester(student, attempt) : undefined, [...new Set([then, batchAt(student, Number.MAX_SAFE_INTEGER)])]);
     await expect(this.dataRows).toHaveCount(lines.length);
     let typed = false;
     for (const l of lines) {
@@ -191,10 +197,10 @@ export class IndividualMarkEntryPage extends BasePage {
     return 'created';
   }
 
-  /** Every student who writes in a cycle. */
+  /** Every student who writes in a cycle, of every batch. */
   async ensureCycle(attempt: AttemptCycle, cycle: ExamCycleData): Promise<Record<string, EnsureResult>> {
     const result: Record<string, EnsureResult> = {};
-    for (const s of studentsOfCycle(attempt)) result[`${cycle.name} ${s.admissionNo}`] = await this.ensureStudent(attempt, cycle, s);
+    for (const s of studentsOfCycle(attempt)) result[batchKey(s.batch, `${cycle.name} ${s.admissionNo}`)] = await this.ensureStudent(attempt, cycle, s);
     return result;
   }
 

@@ -1,9 +1,8 @@
-import { AttemptCycle, arrearsWrittenIn, plannedOutcome } from '../results/marks-plan.data';
-import { StudentData, STUDENTS, expectedRegisterNo } from '../setup/students.data';
-import { SubjectData, subjectByCode } from '../setup/subjects.data';
+import { AttemptCycle, plannedOutcome } from '../results/marks-plan.data';
+import { StudentData, expectedRegisterNo } from '../setup/students.data';
+import { SubjectData } from '../setup/subjects.data';
 import { SESSION_LABEL, TimetableEntry, shortDate, supplementaryTimetable, timetableOfSemester } from './exam-timetable.data';
-import { expectedRoll } from './nominal-roll.data';
-import { qpCodeOf } from './qp-codes.data';
+import { expectedRollOf } from './nominal-roll.data';
 
 /**
  * End Semester Attendance (EP-13): who was present at each question paper of an exam cycle. The invigilator's sheet
@@ -16,6 +15,9 @@ import { qpCodeOf } from './qp-codes.data';
  * Everything below is worked out from the curriculum, the roll and the marks plan, so it serves every cycle: the regular
  * papers of the semester (the published timetable) and, from the semester 2 cycle on, the arrear papers the marks plan
  * retakes there (the app puts pending arrears on the next roll by itself). The supplementary cycle has arrears only.
+ *
+ * A question paper is one sheet whoever writes it: when a senior writes an arrear that is a junior batch's regular paper,
+ * both batches are on that one sheet, in register number order.
  */
 
 /** One student on a paper's sheet. */
@@ -30,6 +32,7 @@ export interface PaperStudent {
 export interface AttendancePaperPlan {
   qpCode: string;
   subject: SubjectData;
+  /** Regular when it is some batch's own paper in the cycle (seniors with an arrear in it included), else Arrear. */
   kind: 'Regular' | 'Arrear';
   /** The published date and session of the paper (regular or arrear); null only if the timetable data has none. */
   timetable: TimetableEntry | null;
@@ -53,51 +56,46 @@ const examOrder = (a: TimetableEntry, b: TimetableEntry) =>
   Number(!a.written) - Number(!b.written) || // practicals and projects are undated now: the app lists undated papers last
   (a.written ? a.examDate.localeCompare(b.examDate) : 0) || (a.session === b.session ? 0 : a.session === 'FORENOON' ? -1 : 1) || a.qpCode.localeCompare(b.qpCode);
 
-/** The regular papers of a semester in the order the screen lists them, each with the department's roll. */
-export function regularPapers(semester: number): AttendancePaperPlan[] {
-  return timetableOfSemester(semester)
-    .filter((e) => !e.arrear) // the timetable's arrear lines are the arrear papers below, not regular ones
-    .sort(examOrder)
-    .map((e) => ({
-      qpCode: e.qpCode,
-      subject: e.subject,
-      kind: 'Regular' as const,
-      // Practicals and projects are no longer dated on the timetable (app change 2026-12-21), so their line has no date.
-      timetable: e.written ? e : null,
-      students: sheet(expectedRoll(e.subject.branch, semester).map((l) => l.student), e.subject, semester),
-    }));
-}
+/** The students an entry of the timetable is for: the batch's whole class, or those of it who carry the arrear. */
+export const writersOf = (e: TimetableEntry, cycle: AttemptCycle): StudentData[] =>
+  expectedRollOf(e.subject.branch, cycle, e.batch)
+    .filter((line) => !e.arrear || line.arrears.some((a) => a.code === e.subject.code))
+    .map((line) => line.student);
 
-/** The arrear papers retaken in a cycle (marks plan), by Q.P. code, each with the students who carry it. */
-export function arrearPapers(cycle: AttemptCycle): AttendancePaperPlan[] {
-  const bySubject = new Map<string, StudentData[]>();
-  for (const a of arrearsWrittenIn(cycle)) {
-    const student = STUDENTS.find((s) => s.admissionNo === a.admissionNo) as StudentData;
-    bySubject.set(a.subjectCode, [...(bySubject.get(a.subjectCode) ?? []), student]);
-  }
-  return [...bySubject.entries()]
-    .map(([code, students]) => {
-      const subject = subjectByCode(code);
-      // The published timetable dates every arrear paper: in a semester's cycle in the afternoon after the regular
-      // papers, in the supplementary exam on its own timetable.
-      const dated = typeof cycle === 'number' ? timetableOfSemester(cycle) : supplementaryTimetable();
-      const entry = dated.find((e) => e.arrear && e.subject.code === code);
-      const timetable = entry?.written ? entry : null;
-      return { qpCode: qpCodeOf(subject, cycle), subject, kind: 'Arrear' as const, timetable, students: sheet(students, subject, cycle) };
-    })
-    .sort((a, b) => a.qpCode.localeCompare(b.qpCode));
-}
-
-/** Every paper of a cycle: a semester's regular papers (exam order) then its arrear papers; the supplementary: arrears only. */
+/** Every paper of a cycle: the regular papers in exam order, then the papers written only as arrears, by Q.P. code. */
 export function attendancePapers(cycle: AttemptCycle): AttendancePaperPlan[] {
-  return [...(typeof cycle === 'number' ? regularPapers(cycle) : []), ...arrearPapers(cycle)];
+  const byCode = new Map<string, TimetableEntry[]>();
+  for (const e of typeof cycle === 'number' ? timetableOfSemester(cycle) : supplementaryTimetable()) byCode.set(e.qpCode, [...(byCode.get(e.qpCode) ?? []), e]);
+  const papers = [...byCode.values()].map((entries) => ({ entry: entries.find((e) => !e.arrear) ?? (entries[0] as TimetableEntry), entries }));
+  const plan = ({ entry, entries }: (typeof papers)[number]): AttendancePaperPlan => ({
+    qpCode: entry.qpCode,
+    subject: entry.subject,
+    kind: entry.arrear ? 'Arrear' : 'Regular',
+    // Practicals and projects are no longer dated on the timetable (app change 2026-12-21), so their line has no date.
+    timetable: entry.written ? entry : null,
+    students: sheet(entries.flatMap((e) => writersOf(e, cycle)), entry.subject, cycle),
+  });
+  return [
+    ...papers.filter((p) => !p.entry.arrear).sort((a, b) => examOrder(a.entry, b.entry)).map(plan),
+    ...papers.filter((p) => p.entry.arrear).sort((a, b) => a.entry.qpCode.localeCompare(b.entry.qpCode)).map(plan),
+  ];
 }
+
+/** The papers of a cycle that nobody writes as a regular paper: arrears only. */
+export const arrearPapers = (cycle: AttemptCycle): AttendancePaperPlan[] => attendancePapers(cycle).filter((p) => p.kind === 'Arrear');
 
 export const absenteesOf = (paper: AttendancePaperPlan): PaperStudent[] => paper.students.filter((s) => !s.present);
 export const presentOf = (paper: AttendancePaperPlan): PaperStudent[] => paper.students.filter((s) => s.present);
 
 /** The Date column: "dd-mm-yyyy FN". */
 export const paperDateText = (e: TimetableEntry): string => `${shortDate(e.examDate)} ${SESSION_LABEL[e.session]}`;
+
+/**
+ * A paper's subject as the paper lists of End Semester Attendance and Dummy Numbering show it. The app adds "(+n)" for n
+ * more subjects on the same paper, but it also counts the same subject of a batch that is not writing it yet (app finding
+ * of 2026-12-26). So only the name is checked here; who writes the paper is checked by the number registered.
+ */
+export const paperNameText = (subjectName: string): RegExp => new RegExp(`^${subjectName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( \\(\\+\\d+\\))?$`);
 
 /** The abstract line above the sheet (whole paper, no hall chosen). */
 export const abstractText = (registered: number, absent: number): string =>

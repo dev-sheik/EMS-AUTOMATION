@@ -1,6 +1,7 @@
 import { dummyNumberOf } from '../exam-preparation/dummy-numbering.data';
 import { appointmentsOfSemester } from '../exam-preparation/examiner-appointments.data';
 import { supplementaryTimetable } from '../exam-preparation/exam-timetable.data';
+import { batchesInExam } from '../setup/batches.data';
 import { BranchCode } from '../setup/programmes-branches.data';
 import { StaffData, staffByCode } from '../setup/staff.data';
 import { SubjectData } from '../setup/subjects.data';
@@ -78,9 +79,10 @@ export interface TheorySheet {
   valuationDate: string;
 }
 
-/** A practical sheet: one course of one branch, every student registered for it. */
+/** A practical sheet: one course of one batch's branch, every student registered for it. */
 export interface PracticalSheet {
   branch: BranchCode;
+  batch: number;
   subject: SubjectData;
   students: EntryLine[];
   internalExaminer: StaffData;
@@ -122,9 +124,12 @@ const chiefFor = (examiner: StaffData): StaffData => staffByCode(examiner.code =
 /** Who keys the marks in at the camp. */
 export const DATA_ENTRY_STAFF = 'STF002';
 
-/** The theory sheets of a semester's cycle: one per written Q.P. code, its scripts in dummy-number order. */
+/**
+ * The theory sheets of an exam's cycle: one per written Q.P. code, its scripts in dummy-number order. Seniors and juniors
+ * who write the same paper are on the same sheet.
+ */
 export function theorySheets(semester: AttemptCycle): TheorySheet[] {
-  const lines = (['CSE', 'ECE'] as const).flatMap((b) => markLinesOf(b, semester)).filter((l) => l.subject.category === 'Theory');
+  const lines = (['CSE', 'ECE'] as const).flatMap((b) => batchesInExam(semester).flatMap((batch) => markLinesOf(b, semester, batch))).filter((l) => l.subject.category === 'Theory');
   const byQp = new Map<string, EntryLine[]>();
   for (const l of lines) byQp.set(l.qpCode, [...(byQp.get(l.qpCode) ?? []), entryOf(l, semester)]);
   return [...byQp.entries()].map(([qpCode, all]) => {
@@ -146,11 +151,11 @@ export function theorySheets(semester: AttemptCycle): TheorySheet[] {
   });
 }
 
-/** The practical sheets of a semester's cycle: one per laboratory or project of each branch, students in register order. */
+/** The practical sheets of an exam's cycle: one per laboratory or project of each batch's branch, students in register order. */
 export function practicalSheets(semester: AttemptCycle): PracticalSheet[] {
   const out: PracticalSheet[] = [];
-  for (const branch of ['CSE', 'ECE'] as const) {
-    const lines = markLinesOf(branch, semester).filter((l) => l.subject.category !== 'Theory');
+  for (const { branch, batch } of (['CSE', 'ECE'] as const).flatMap((b) => batchesInExam(semester).map((year) => ({ branch: b, batch: year })))) {
+    const lines = markLinesOf(branch, semester, batch).filter((l) => l.subject.category !== 'Theory');
     const codes = [...new Set(lines.map((l) => l.subject.code))];
     for (const code of codes) {
       const students = lines
@@ -163,7 +168,7 @@ export function practicalSheets(semester: AttemptCycle): PracticalSheet[] {
       // except for project work, whose appointed examiner is already the external one.
       const external = staffByCode('EXT001');
       const internal = examiner.code === external.code ? staffByCode(branch === 'CSE' ? 'STF002' : 'STF004') : examiner;
-      out.push({ branch, subject, students, internalExaminer: internal, externalExaminer: external, enteredBy: staffByCode(DATA_ENTRY_STAFF), valuationDate: date });
+      out.push({ branch, batch, subject, students, internalExaminer: internal, externalExaminer: external, enteredBy: staffByCode(DATA_ENTRY_STAFF), valuationDate: date });
     }
   }
   return out;

@@ -1,8 +1,8 @@
 import { Locator, Page, expect } from '@playwright/test';
 import { AttemptCycle } from '../../test-data/results/marks-plan.data';
-import { BATCH2022, ExamCycleData, cycleOfSemester } from '../../test-data';
+import { ExamCycleData, batchKey, cycleOfSemester } from '../../test-data';
 import { cycleOptionLabel } from '../../test-data/exam-preparation/exam-applications.data';
-import { branchNameOf } from '../../test-data/results/mark-entry.data';
+import { branchNameOf, movesLater } from '../../test-data/results/mark-entry.data';
 import { EXTERNAL_MARKS_TEXT, PracticalSheet, VALUATION_SESSION, practicalSheets } from '../../test-data/results/external-marks.data';
 import { StaffData } from '../../test-data/setup/staff.data';
 import { onceConfirm } from '../../utils/confirm';
@@ -60,10 +60,10 @@ export class PracticalMarkEntryPage extends BasePage {
     if ((await select.inputValue()) !== value) await select.selectOption(value as string);
   }
 
-  /** Cycle, batch 2022, the branch and the course, then Load students. */
+  /** Cycle, the sheet's batch, branch and course, then Load students. */
   async loadSheet(cycle: ExamCycleData, sheet: PracticalSheet): Promise<void> {
     await this.selectByText(this.cycleSelect, cycleOptionLabel(cycle), cycle.name);
-    await this.selectByText(this.batchSelect, String(BATCH2022.year), `batch ${BATCH2022.year}`);
+    await this.selectByText(this.batchSelect, String(sheet.batch), `batch ${sheet.batch}`);
     await expect(this.branchSelect).toBeEnabled();
     await this.selectByText(this.branchSelect, branchNameOf(sheet.branch), branchNameOf(sheet.branch));
     // The course list arrives with the programme: "CS1006 · Problem Solving … (6 students)".
@@ -132,9 +132,10 @@ export class PracticalMarkEntryPage extends BasePage {
     await expect(this.notice).toBeVisible();
   }
 
-  /** Every student's total (or AB) as the plan gives it, and the sheet locked. */
+  /** Every student's total (or AB) as the plan gives it, and the sheet locked. Someone who has moved to another batch since is no longer listed. */
   async expectSheet(sheet: PracticalSheet): Promise<void> {
     for (const s of sheet.students) {
+      if (movesLater(s.line) && (await this.row(s.line.registerNo).count()) === 0) continue;
       const cells = this.row(s.line.registerNo).getByRole('cell');
       await expect(cells.nth(-2), `${sheet.subject.code} ${s.line.registerNo} total`).toHaveText(String(s.valMark));
     }
@@ -159,7 +160,7 @@ export class PracticalMarkEntryPage extends BasePage {
     return 'created';
   }
 
-  /** Every laboratory and project of both branches in a semester's cycle. */
+  /** Every laboratory and project of an exam's cycle: both branches of every batch that writes it. */
   async ensureSemester(semesterNo: number): Promise<Record<string, EnsureResult>> {
     return this.ensureCycle(semesterNo, cycleOfSemester(semesterNo));
   }
@@ -167,7 +168,7 @@ export class PracticalMarkEntryPage extends BasePage {
   /** Every laboratory and project of a cycle: a semester's own end-semester exam, or the supplementary one. */
   async ensureCycle(attempt: AttemptCycle, cycle: ExamCycleData): Promise<Record<string, EnsureResult>> {
     const result: Record<string, EnsureResult> = {};
-    for (const sheet of practicalSheets(attempt)) result[`${sheet.subject.code} ${sheet.branch}`] = await this.ensureSheet(cycle, sheet);
+    for (const sheet of practicalSheets(attempt)) result[batchKey(sheet.batch, `${sheet.subject.code} ${sheet.branch}`)] = await this.ensureSheet(cycle, sheet);
     return result;
   }
 }

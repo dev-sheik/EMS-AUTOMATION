@@ -1,5 +1,6 @@
 import { Locator, Page, expect } from '@playwright/test';
 import { BATCH2022, LevelData, NodeData } from '../../test-data';
+import { onceConfirm } from '../../utils/confirm';
 import { EntitySettingPage } from './EntitySettingPage';
 import { BasePage } from '../BasePage';
 
@@ -113,17 +114,18 @@ export class ProgrammesBranchesPage extends BasePage {
 
   /* ---------- verification ---------- */
 
-  async expectBasics(data: NodeData, parentLabel: string): Promise<void> {
+  async expectBasics(data: NodeData, parentLabel: string, batch: number = BATCH2022.year): Promise<void> {
     await expect(this.code).toHaveValue(data.code);
     await expect(this.fullName).toHaveValue(data.name);
     await expect(this.shortName).toHaveValue(data.shortName);
-    await expect(this.batchInput).toHaveValue(String(BATCH2022.year));
+    await expect(this.batchInput).toHaveValue(String(batch));
     await expect(this.parent).toHaveValue(parentLabel || 'None (top level)');
   }
 
-  async expectLevel(data: LevelData): Promise<void> {
+  /** A level's values for a batch. Every batch follows the 2022 regulation: a new one takes over the regulation in use. */
+  async expectLevel(data: LevelData, batch: number = BATCH2022.year): Promise<void> {
     await expect(this.regulationYear).toHaveValue(String(BATCH2022.year));
-    await this.expectBasics(data, '');
+    await this.expectBasics(data, '', batch);
     await expect(this.years).toHaveValue(String(data.years));
     await expect(this.semesters).toHaveValue(String(data.semesters));
     for (const [label, amount] of Object.entries(data.fees)) {
@@ -193,11 +195,116 @@ export class ProgrammesBranchesPage extends BasePage {
 
   /** Makes sure batch 2022 is on screen with the level's list expanded. */
   private async ensureLevelVisible(levelName: string): Promise<void> {
-    if (!(await this.levelButton(levelName).isVisible())) {
+    if (!(await this.levelButton(levelName).isVisible()) || (await this.batchSelect.inputValue()) !== String(BATCH2022.year)) {
       await this.open();
       await this.selectBatch(BATCH2022.year);
     }
     await expect(this.levelButton(levelName)).toBeVisible();
+  }
+
+  /* ---------- a new batch: the next year's version of the same programmes ---------- */
+
+  /** The button that starts a new batch of the level now open. */
+  get newBatchButton(): Locator {
+    return this.page.getByRole('button', { name: 'New Batch', exact: true });
+  }
+
+  /** "Batch 2023 of ... is filled in from its 2022 details ..." and "2 brought into 2023." */
+  private notice(text: string | RegExp): Locator {
+    return this.status.filter({ hasText: text });
+  }
+
+  /** Whether a batch already has its version of the whole programme: level, category and every branch. */
+  private async hasProgrammesOf(batch: number): Promise<{ level: boolean; category: boolean; branches: boolean }> {
+    await this.open();
+    if (!(await this.selectBatch(batch))) return { level: false, category: false, branches: false };
+    const { level, category, branches } = BATCH2022;
+    if ((await this.levelButton(level.name).count()) === 0) return { level: false, category: false, branches: false };
+    if ((await this.categoryButton(category.name).count()) === 0) return { level: true, category: false, branches: false };
+    let all = true;
+    for (const b of branches) all &&= (await this.branchButton(b.name).count()) > 0;
+    return { level: true, category: true, branches: all };
+  }
+
+  /** Whether a batch has been opened: the level has its details. */
+  async hasBatch(batch: number): Promise<boolean> {
+    return (await this.hasProgrammesOf(batch)).level;
+  }
+
+  /**
+   * A new batch the way the office opens one: from the level of the batch before, "New Batch" leads to the Batches list of
+   * Entity Setting, where the year is added; back on Programmes & Branches the level is filled in from last year's details
+   * and saved.
+   */
+  private async openNewBatch(level: LevelData, batch: number): Promise<void> {
+    await this.open();
+    await this.selectBatch(batch - 1);
+    await this.levelButton(level.name).click();
+    await this.expectLevel(level, batch - 1);
+    await this.newBatchButton.click();
+
+    const lists = new EntitySettingPage(this.page);
+    await expect(lists.newYear).toBeVisible();
+    await expect(this.page.getByText('Loading…')).toHaveCount(0);
+    if ((await lists.yearRow(batch).count()) === 0) {
+      await lists.newYear.fill(String(batch));
+      await lists.addButton.click();
+      await expect(lists.yearRow(batch)).toHaveCount(1);
+      await this.page.getByRole('button', { name: /^← Back to / }).click();
+    } else {
+      // The year was already listed (an earlier run stopped here): the screen takes the new batch from the address too.
+      await this.page.goto(`${this.path}?batch=${batch}`);
+    }
+    await expect(this.notice(`Batch ${batch} of "${level.name}" is filled in from its ${batch - 1} details.`)).toBeVisible();
+    await expect(this.batchInput).toHaveValue(String(batch));
+    await this.saveButton.click();
+    await expect(this.status.filter({ hasText: /^SAVED$/ }), `Save failed: ${await this.alert.allTextContents()}`).toBeVisible();
+    await this.expectLevel(level, batch);
+  }
+
+  /** Brings what is under a node of the tree (the categories of a level, the branches of a category) into the new batch. */
+  private async bringInto(batch: number, kind: 'categories' | 'branches', parent: string, count: number): Promise<void> {
+    await this.open();
+    await this.selectBatch(batch);
+    const answered = onceConfirm(this.page, (d) => {
+      expect(d.message()).toContain(`under "${parent}" its own details for ${batch}`);
+      return d.accept();
+    });
+    await this.page.getByRole('button', { name: `Bring the ${kind} of ${parent} into ${batch}`, exact: true }).click();
+    await answered;
+    await expect(this.notice(`${count} brought into ${batch}.`), `Bringing the ${kind} into ${batch} failed: ${await this.alert.allTextContents()}`).toBeVisible();
+  }
+
+  /**
+   * The programmes of a batch that joins after batch 2022: the same level, category and branches, taken over from the
+   * batch before. What the batch already has is only checked; what is missing is brought in the way the screen offers it.
+   */
+  async ensureBatch(batch: number): Promise<Record<string, EnsureResult>> {
+    if (batch === BATCH2022.year) return this.ensureAll();
+    const { level, category, branches } = BATCH2022;
+    // Every batch follows the 2022 regulation, and a save refuses a regulation that is not listed.
+    await new EntitySettingPage(this.page).ensureYear('regulations', BATCH2022.year);
+
+    const had = await this.hasProgrammesOf(batch);
+    if (!had.level) await this.openNewBatch(level, batch);
+    if (!had.category) await this.bringInto(batch, 'categories', level.name, 1);
+    if (!had.branches) await this.bringInto(batch, 'branches', category.name, branches.length);
+
+    await this.open();
+    expect(await this.selectBatch(batch), `batch ${batch} must be offered`).toBe(true);
+    const result: Record<string, EnsureResult> = {};
+    await this.levelButton(level.name).click();
+    await this.expectLevel(level, batch);
+    result[`${batch} ${level.name}`] = had.level ? 'verified' : 'created';
+    await this.categoryButton(category.name).click();
+    await this.expectBasics(category, level.name, batch);
+    result[`${batch} ${category.name}`] = had.category ? 'verified' : 'created';
+    for (const branch of branches) {
+      await this.branchButton(branch.name).click();
+      await this.expectBasics(branch, `${level.name} › ${category.name}`, batch);
+      result[`${batch} ${branch.name}`] = had.branches ? 'verified' : 'created';
+    }
+    return result;
   }
 
   /** Level, category and all branches of the batch-2022 data set. Other modules call this first. */

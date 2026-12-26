@@ -3,7 +3,8 @@ import { ExamCycleData, SUPPLEMENTARY_CYCLE, cycleOfSemester } from './exam-sett
 /**
  * Result Publication (SU-14): for every exam cycle, whether its results are published and from which date. A cycle
  * whose results are published is locked: its marks cannot be changed any more (Individual Mark Entry says so). So a
- * semester's results are published last, after mark entry and moderation, and never before its marks are all in.
+ * semester's results are published last, after mark entry and moderation, and never before its marks are all in. One cycle
+ * holds the results of every batch that wrote the exam: they are published together.
  */
 
 /** How a cycle's row names its semester and term on the screen ("Odd semester", "End semester"). */
@@ -11,7 +12,7 @@ export const publicationRowLabel = (cycle: Pick<ExamCycleData, 'semester' | 'ter
 
 /**
  * The day a semester's results are published: about two months after its exams, 20 January after a NOV/DEC exam and
- * 20 June after an APR/MAY one. Every one of batch 2022's dates has passed, so each published cycle is "Live".
+ * 20 June after an APR/MAY one. The dates of all 8 exams have passed, so each published cycle is "Live".
  */
 export function publicationDate(semesterNo: number): string {
   const cycle = cycleOfSemester(semesterNo);

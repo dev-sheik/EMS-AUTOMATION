@@ -1,6 +1,9 @@
 import { test, expect } from '../../fixtures/auth.fixture';
+import { BATCH_YEARS } from '../../config';
 import { BATCH2022 } from '../../test-data';
 import { onceConfirm } from '../../utils/confirm';
+import { ensureProgrammes } from '../../utils/ensure/ensureProgrammes';
+import { waitingForBatch } from '../../utils/flow/batchSemester';
 
 const { level, category, branches, year } = BATCH2022;
 const [cse, ece] = branches;
@@ -105,6 +108,10 @@ test.describe(`Programmes & Branches (SU-01), batch ${year}`, () => {
   test('a level that still has items under it cannot be deleted', async ({ programmesPage, page }) => {
     await programmesPage.ensureAll();
     await programmesPage.open();
+    // Once a second batch exists, Delete takes away only the batch on screen, and the app does not look at its students
+    // and subjects first (open question in the SU-01 business logic). Trying it would remove batch 2022's own details.
+    // eslint-disable-next-line playwright/no-skipped-test -- the refusal can only be tried safely while there is one batch
+    test.skip((await programmesPage.batchSelect.locator('option').count()) > 1, 'there are several batches: Delete would remove batch 2022 from the programmes instead of being refused');
     await programmesPage.selectBatch(year);
 
     await programmesPage.levelButton(level.name).click();
@@ -114,4 +121,20 @@ test.describe(`Programmes & Branches (SU-01), batch ${year}`, () => {
     await programmesPage.expectRefusal('cannot be deleted while it has categories or branches under it');
     await expect(programmesPage.levelButton(level.name)).toBeVisible();
   });
+});
+
+/**
+ * The batches a real college admits after 2022, one a year. Each takes its programmes over from the batch before it, and is
+ * there only once the college has got to its first exam: until then its test waits.
+ */
+test.describe('Programmes & Branches (SU-01), the batches after 2022', () => {
+  for (const batch of BATCH_YEARS.slice(1)) {
+    test(`batch ${batch} has the level, the category and both branches of batch ${batch - 1} (created, or verified when already there)`, async ({ sharedPage }, testInfo) => {
+      testInfo.annotations.push({ type: 'rule', description: 'SH-CAL-R10' });
+      const waiting = await waitingForBatch(sharedPage, batch);
+      // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+      test.skip(waiting !== null, waiting ?? '');
+      testInfo.annotations.push({ type: 'ensure', description: JSON.stringify(await ensureProgrammes(sharedPage, batch)) });
+    });
+  }
 });

@@ -3,13 +3,14 @@ import { regularSubjects } from '../exam-preparation/nominal-roll.data';
 import { cycleOfSemester, type ExamCycleData } from '../setup/exam-settings.data';
 import { FINAL_CLASSIFICATION_SCHEME } from '../setup/final-classification.data';
 import { SEMESTER_GRADE_SCHEME } from '../setup/semester-grades.data';
-import { STUDENTS, expectedRegisterNo, type StudentData } from '../setup/students.data';
+import { ALL_STUDENTS, batchAt, expectedRegisterNo, firstExamOf, studentByAdmissionNo, type StudentData } from '../setup/students.data';
 import { SEMESTERS, type SubjectData } from '../setup/subjects.data';
 import { SKIP_ABSENTEE_AB_CHECK, type AttemptCycle, externalMark, internalMark, plannedOutcome } from './marks-plan.data';
 
 /**
- * Consolidated Grade Sheet (RS-03): what the app must show for every student of batch 2022, worked out from the marks
- * plan and the scheme data with the app's own rules. Pure functions, no screen access.
+ * Consolidated Grade Sheet (RS-03): what the app must show for every student, worked out from the marks plan and the
+ * scheme data with the app's own rules. Pure functions, no screen access. Each batch has its own list and sheets; a batch
+ * still studying shows the semesters it has finished.
  *
  * The rules, with where they live in the dev repo (perinbaraj-dev):
  * - A paper's result: packages/shared/src/student-results.ts `computeResult`. Absent in the end-semester exam gives
@@ -42,7 +43,7 @@ export const SUPPLEMENTARY_CYCLE: Pick<ExamCycleData, 'year' | 'semester' | 'ter
   term: 'Supplementary',
 };
 
-/** How far the batch's results are published: through the semester-8 exam, or also the supplementary after it. */
+/** How far batch 2022's results are published: through the semester-8 exam, or also the supplementary after it. */
 export type PublishedThrough = 'SEMESTER_8' | 'SUPPLEMENTARY';
 
 const cycleOf = (c: AttemptCycle): Pick<ExamCycleData, 'year' | 'semester'> => (c === 'SUPPLEMENTARY' ? SUPPLEMENTARY_CYCLE : cycleOfSemester(c));
@@ -98,7 +99,7 @@ export function attemptResult(admissionNo: string, subject: SubjectData, cycle: 
 /** Every attempt at a paper up to and including `through`: the planned ones, or the single regular one in its own semester. */
 export function attemptsAt(admissionNo: string, subject: SubjectData, through: AttemptCycle = 'SUPPLEMENTARY'): AttemptResult[] {
   const planned = plannedOutcome(admissionNo, subject.code);
-  const cycles: AttemptCycle[] = planned ? planned.attempts.map((a) => a.cycle) : [subject.semester];
+  const cycles: AttemptCycle[] = planned ? planned.attempts.map((a) => a.cycle) : [firstExamOf(studentByAdmissionNo(admissionNo), subject.semester)];
   const attempts = cycles.filter((c) => orderOf(c) <= orderOf(through)).map((c) => attemptResult(admissionNo, subject, c));
   // Known app gap (SKIP_ABSENTEE_AB_CHECK, owner's instruction): an absence is left blank (pending) by the app instead of AB,
   // and the grade sheet ignores pending attempts, so the paper is neither cleared nor counted as not cleared.
@@ -159,14 +160,18 @@ export function classificationOf(cgpa: number | null, firstAttempt: boolean): st
   return words || String(band.Grade);
 }
 
-/** The courses a student registers for over the 8 semesters: the regular subjects of the branch, semester by semester. */
+/**
+ * The courses a student registers for over the 8 semesters: the regular subjects of the branch, semester by semester. A
+ * lateral entry student has none of the first year's.
+ */
 export const registeredCourses = (student: StudentData): SubjectData[] =>
-  Array.from({ length: SEMESTERS }, (_, i) => regularSubjects(student.branch, i + 1)).flat();
+  Array.from({ length: SEMESTERS }, (_, i) => i + 1)
+    .filter((semester) => semester >= (student.lateralFrom ?? 1))
+    .flatMap((semester) => regularSubjects(student.branch, semester));
 
 /** What the grade sheet of a student shows once results are published through `through`. */
 export function expectedGradeSheet(admissionNo: string, through: PublishedThrough = 'SUPPLEMENTARY'): ExpectedGradeSheet {
-  const student = STUDENTS.find((s) => s.admissionNo === admissionNo);
-  if (!student) throw new Error(`No student ${admissionNo} in the data set`);
+  const student = studentByAdmissionNo(admissionNo);
   const last = lastCycle(through);
   const courses: SheetCourse[] = [];
   const notClearedCodes: string[] = [];
@@ -203,9 +208,12 @@ export function expectedGradeSheet(admissionNo: string, through: PublishedThroug
   };
 }
 
-/** Every student's sheet in one branch, in the order the student list shows them (register number). */
-export const expectedGradeSheets = (branch: StudentData['branch'], through: PublishedThrough = 'SUPPLEMENTARY'): ExpectedGradeSheet[] =>
-  STUDENTS.filter((s) => s.branch === branch)
+/**
+ * Every student's sheet in one branch of a batch, in the order the student list shows them (register number): the batch as
+ * it is after exam 8, so a student who rejoined is with the junior batch, bringing the semesters passed before the break.
+ */
+export const expectedGradeSheets = (branch: StudentData['branch'], through: PublishedThrough = 'SUPPLEMENTARY', batch: number = BATCH_YEAR): ExpectedGradeSheet[] =>
+  ALL_STUDENTS.filter((s) => s.branch === branch && batchAt(s, SEMESTERS) === batch)
     .map((s) => expectedGradeSheet(s.admissionNo, through))
     .sort((a, b) => a.registerNo.localeCompare(b.registerNo, undefined, { numeric: true }));
 

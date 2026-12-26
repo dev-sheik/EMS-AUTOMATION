@@ -1,5 +1,5 @@
 import { Locator, Page, expect } from '@playwright/test';
-import { BATCH2022, BREAK_FROM_SEMESTER, BranchCode, MOVING_STUDENT, MovementData, MOVEMENTS } from '../../test-data';
+import { BATCH2022, BREAK_FROM_SEMESTER, BranchCode, BreakData, MOVING_STUDENT, MovementData, MOVEMENTS, StudentData, rejoinMovement } from '../../test-data';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
 import { StudentsPage } from './StudentsPage';
@@ -140,15 +140,30 @@ export class TransferRejoinHandlingPage extends BasePage {
 
   /* ---------- ensure ---------- */
 
+  /** Opens the student in a batch's list, wherever they are now; returns the branch. */
+  private async openStudent(student: Pick<StudentData, 'name'>, batch: number): Promise<BranchCode> {
+    await this.open();
+    const where = await this.findStudent(student.name, batch);
+    await this.select(student.name);
+    return where;
+  }
+
+  /** Fills, confirms and checks one move of the student whose panel is open. */
+  private async record(student: Pick<StudentData, 'name'>, m: MovementData): Promise<void> {
+    await expect(this.page.getByText(m.type === 'Transfer' ? 'Record a transfer' : 'Record a rejoin')).toBeVisible();
+    await this.fillMove(m);
+    await this.submit(m.type);
+    await expect(this.done, `Recording ${m.reference} failed: ${await this.alert.allTextContents()}`).toContainText(BRANCH_NAME[m.to]);
+    await this.openStudent(student, m.toYear);
+    await this.expectHistory(m);
+  }
+
   /**
    * Makes sure the step is in the student's history. If its reference is already there it is only verified; otherwise the
    * student is found where they are now, (for a rejoin) put on a break first, and the move is recorded.
    */
   async ensureMovement(m: MovementData): Promise<EnsureResult> {
-    await this.open();
-    const where = await this.findStudent(MOVING_STUDENT.name, BATCH2022.year);
-    await this.select(MOVING_STUDENT.name);
-
+    const where = await this.openStudent(MOVING_STUDENT, BATCH2022.year);
     if (await this.historyRow(m.reference).count()) {
       await this.expectHistory(m);
       return 'verified';
@@ -157,19 +172,54 @@ export class TransferRejoinHandlingPage extends BasePage {
     expect(where, `${MOVING_STUDENT.name} must be in ${m.from} to record ${m.reference}`).toBe(m.from);
     if (m.type === 'Rejoin' && (await this.detail('Status').innerText()) === 'Alive') {
       await new StudentsPage(this.page).changeStatus(MOVING_STUDENT, 'Break', BREAK_FROM_SEMESTER);
-      await this.open();
-      await this.findStudent(MOVING_STUDENT.name, BATCH2022.year);
-      await this.select(MOVING_STUDENT.name);
+      await this.openStudent(MOVING_STUDENT, BATCH2022.year);
     }
-    await expect(this.page.getByText(m.type === 'Transfer' ? 'Record a transfer' : 'Record a rejoin')).toBeVisible();
-    await this.fillMove(m);
-    await this.submit(m.type);
-    await expect(this.done, `Recording ${m.reference} failed: ${await this.alert.allTextContents()}`).toContainText(BRANCH_NAME[m.to]);
+    await this.record(MOVING_STUDENT, m);
+    return 'created';
+  }
 
+  /** Whether the student is on a batch's list (any branch) now. Leaves the screen on the student when they are. */
+  private async isIn(student: Pick<StudentData, 'name'>, batch: number): Promise<boolean> {
     await this.open();
-    await this.findStudent(MOVING_STUDENT.name, BATCH2022.year);
-    await this.select(MOVING_STUDENT.name);
-    await this.expectHistory(m);
+    if ((await this.yearFilter.locator(`option[value="${batch}"]`).count()) === 0) return false;
+    for (const branch of ['CSE', 'ECE'] as const) {
+      await this.show(batch, branch);
+      await expect(this.listTable.getByRole('row').nth(1).or(this.page.getByText(/No students|Nobody matches/))).toBeVisible();
+      if (await this.studentButton(student.name).count()) return true;
+    }
+    return false;
+  }
+
+  /** Where a student with a planned break is by now. */
+  async breakState(b: BreakData): Promise<'studying' | 'on a break' | 'rejoined'> {
+    if (await this.isIn(b.student, b.toBatch)) return 'rejoined';
+    await this.openStudent(b.student, b.student.batch);
+    return (await this.detail('Status').innerText()) === 'Break' ? 'on a break' : 'studying';
+  }
+
+  /**
+   * A student leaves for a year's break after finishing a semester: their status becomes Break from the next semester on,
+   * so the app leaves them off the rolls that follow. Already on the break, or back with the junior batch: verified.
+   */
+  async ensureBreak(b: BreakData): Promise<EnsureResult> {
+    if ((await this.breakState(b)) !== 'studying') return 'verified';
+    await new StudentsPage(this.page).changeStatus(b.student, 'Break', b.breakFrom);
+    await this.openStudent(b.student, b.student.batch);
+    await expect(this.detail('Status')).toHaveText('Break');
+    return 'created';
+  }
+
+  /** The student comes back a year later and is recorded as rejoined, in the junior batch from its present semester on. */
+  async ensureRejoin(b: BreakData): Promise<EnsureResult> {
+    const m = rejoinMovement(b);
+    if ((await this.breakState(b)) === 'rejoined') {
+      await this.select(b.student.name);
+      await this.expectHistory(m);
+      return 'verified';
+    }
+    await expect(this.detail('Status'), `${b.student.name} must be on a break to rejoin`).toHaveText('Break');
+    await this.record(b.student, m);
+    await expect(this.detail('Status')).toHaveText('Alive');
     return 'created';
   }
 

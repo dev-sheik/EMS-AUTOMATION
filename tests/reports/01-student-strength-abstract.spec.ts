@@ -1,7 +1,7 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
 import { StudentStrengthAbstractPage } from '../../pages/reports/StudentStrengthAbstractPage';
-import { EXPECTED_STRENGTH, STRENGTH_TEXT, strengthCycleLabel } from '../../test-data/reports/student-strength.data';
+import { STRENGTH_TEXT, type StrengthLine, expectedStrengthOf, strengthCycleLabel } from '../../test-data/reports/student-strength.data';
 import { cycleOfSemester } from '../../test-data/setup/exam-settings.data';
 import { SEMESTERS } from '../../test-data/setup/subjects.data';
 import { ensureNominalRoll } from '../../utils/ensure/ensureNominalRoll';
@@ -9,19 +9,23 @@ import { currentBatchSemester } from '../../utils/flow/batchSemester';
 import { readAllCellText } from '../../utils/excel';
 
 /**
- * Student Strength Abstract of batch 2022: how many students sit each end-semester exam, by branch and gender, taken
- * from the saved nominal rolls. The batch keeps all 10 students through its life (CSE 3 men and 3 women, ECE 2 and 2):
- * Meena Kumari's semester-7 transfer and rejoin leave her on the CSE roll, and arrears add no students.
+ * Student Strength Abstract: how many students sit each end-semester exam, by branch, batch and gender, taken from the
+ * saved nominal rolls. Batch 2022 starts with 10 students (CSE 3 men and 3 women, ECE 2 and 2) and keeps them: Meena
+ * Kumari's semester-7 transfer and rejoin leave her on the CSE roll, and arrears add no students. From exam 3 on it has
+ * the lateral entry student as well, and every other batch writing the exam has its own lines.
  *
  * Real-time: only the semesters the batch has reached have rolls, so each semester's check waits for it.
  */
 let at = 0;
-const describeLine = (l: (typeof EXPECTED_STRENGTH)[number]) => `${l.branch} ${l.male} male + ${l.female} female = ${l.total}`;
+/** The rolls need the curriculum (about 100 subjects) and the students of every batch in the exam, all opened and checked. */
+const ROLLS_TIMEOUT = 20 * 60 * 1000;
+const describeLine = (l: StrengthLine) => `${l.branch} ${l.batchYear}: ${l.male} male + ${l.female} female = ${l.total}`;
 
 test.describe(`Student Strength Abstract (RP-01), batch ${BATCH_YEAR}`, () => {
   test.describe.configure({ mode: 'serial' });
 
   test.beforeAll(async ({ sharedPage }) => {
+    test.setTimeout(ROLLS_TIMEOUT);
     const semester = await currentBatchSemester(sharedPage);
     // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
     test.skip(semester === null, `no exam cycle of batch ${BATCH_YEAR} is current yet, so it has no nominal roll to count`);
@@ -43,13 +47,14 @@ test.describe(`Student Strength Abstract (RP-01), batch ${BATCH_YEAR}`, () => {
   for (let n = 1; n <= SEMESTERS; n += 1) {
     const cycle = cycleOfSemester(n);
 
-    test(`semester ${n} (${cycle.name}) counts ${EXPECTED_STRENGTH.map(describeLine).join(', ')}`, async ({ sharedPage }) => {
+    test(`semester ${n} (${cycle.name}) counts ${expectedStrengthOf(n).map(describeLine).join(', ')}`, async ({ sharedPage }) => {
       // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate: the batch has not sat this semester yet
       test.skip(n > at, `batch ${BATCH_YEAR} is in semester ${at}; semester ${n}'s roll is built when it gets there`);
       const report = new StudentStrengthAbstractPage(sharedPage);
       await report.openCycle(cycle);
       await expect(report.heading).toContainText(strengthCycleLabel(cycle));
-      for (const line of EXPECTED_STRENGTH) await report.expectLine(line);
+      await expect(report.lines, 'one line for each branch of each batch on the roll').toHaveCount(expectedStrengthOf(n).length);
+      for (const line of expectedStrengthOf(n)) await report.expectLine(line);
     });
   }
 
@@ -57,7 +62,7 @@ test.describe(`Student Strength Abstract (RP-01), batch ${BATCH_YEAR}`, () => {
     const report = new StudentStrengthAbstractPage(sharedPage);
     await report.openCycle(cycleOfSemester(at));
     const { lines, total } = await report.readCounts();
-    expect(lines.length).toBeGreaterThanOrEqual(EXPECTED_STRENGTH.length);
+    expect(lines.length).toBeGreaterThanOrEqual(expectedStrengthOf(at).length);
     const sums = total.map((_, column) => lines.reduce((n, line) => n + (line[column] ?? 0), 0));
     expect(total).toEqual(sums);
     // Male plus female (plus not stated) make each line's total.
@@ -88,7 +93,7 @@ test.describe(`Student Strength Abstract (RP-01), batch ${BATCH_YEAR}`, () => {
     // The title names the cycle as the server stores it: its name, then its year.
     expect(cells).toContain(`Student strength: ${cycle.name} ${cycle.year}`);
     for (const header of ['S.No', 'Degree / Branch', 'Batch', 'M', 'F', 'Not stated', 'TOT']) expect(cells).toContain(header);
-    for (const line of EXPECTED_STRENGTH) {
+    for (const line of expectedStrengthOf(at)) {
       expect(cells.some((c) => c.endsWith(line.branchName)), `${line.branchName} in the export`).toBe(true);
     }
     expect(cells).toContain('Total');

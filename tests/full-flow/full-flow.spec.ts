@@ -1,7 +1,7 @@
 import { test } from '../../fixtures/auth.fixture';
 import type { Page } from '@playwright/test';
-import { BATCH_YEAR } from '../../config';
-import { SEMESTERS } from '../../test-data';
+import { BATCH_YEAR, BATCH_YEARS } from '../../config';
+import { SEMESTERS, examWriters } from '../../test-data';
 import { ensureExamHalls } from '../../utils/ensure/ensureExamHalls';
 import { ensureExamSettings } from '../../utils/ensure/ensureExamSettings';
 import { ensureFinalClassification } from '../../utils/ensure/ensureFinalClassification';
@@ -23,18 +23,21 @@ import { AUTOMATED_THROUGH_SEMESTER, type SemesterStep, graduationSteps, semeste
 rememberEnsures();
 
 /**
- * A semester is one test holding its whole exam process (roll, forms, papers, timetable, seating, attendance, marks,
- * moderation, results), done slowly like a person, so it gets far more than the 4 minutes of an ordinary test.
+ * An exam is one test holding its whole process for every batch that writes it (rolls, forms, papers, timetable, seating,
+ * attendance, marks, moderation, results), done slowly like a person, so it gets far more than the 4 minutes of an
+ * ordinary test.
  */
 const SEMESTER_TIMEOUT = 3 * 60 * 60 * 1000;
 /** A setup step creates a whole module's data on a fresh database (e.g. ~100 subjects), more than 4 minutes. */
 const SETUP_TIMEOUT = 30 * 60 * 1000;
 
 /**
- * Batch 2022's whole life in the app, like a real college: the setup a college does before the batch's first exam,
- * then each of the 8 semesters conducted in turn (see utils/flow/conductSemester.ts), the supplementary exam for the
- * paper still pending after semester 8, and graduation: every student's consolidated grade sheet and classification. Every step ensures its data:
- * created when missing, otherwise verified, so the flow can be run again on the same database.
+ * A real college in the app, with all four years studying at once: the setup done before batch 2022's first exam, then
+ * the 8 end-semester exams of batch 2022's life in turn (see utils/flow/conductSemester.ts). A new batch is admitted every
+ * year (2023 before exam 3, 2024 before exam 5, 2025 before exam 7) and writes the same exams in its own semester. Then
+ * the supplementary exam for the paper batch 2022 still has pending, and its graduation: every student's consolidated
+ * grade sheet and classification. Every step ensures its data: created when missing, otherwise verified, so the flow can
+ * be run again on the same database. EMS_BATCHES says which batches take part (all four unless set).
  *
  * Transfer and Rejoin Handling is not part of the setup: its moves are events of semester 7 and are recorded there.
  */
@@ -54,7 +57,7 @@ const SETUP: readonly { name: string; run: (page: Page) => Promise<unknown> }[] 
   { name: 'User Privileges', run: ensureUserPrivileges },
 ];
 
-test.describe(`Full flow: batch ${BATCH_YEAR} from setup to graduation`, () => {
+test.describe(`Full flow: ${BATCH_YEARS.length > 1 ? `batches ${BATCH_YEARS.join(', ')}` : `batch ${BATCH_YEAR}`}, from setup to batch ${BATCH_YEAR}'s graduation`, () => {
   test.describe.configure({ mode: 'serial' });
 
   for (const step of SETUP) {
@@ -66,7 +69,7 @@ test.describe(`Full flow: batch ${BATCH_YEAR} from setup to graduation`, () => {
   }
 
   for (let n = 1; n <= SEMESTERS; n++) {
-    test(`semester ${n}: ${semesterSteps(n).map((s) => s.name).join('; ')}`, async ({ sharedPage }) => {
+    test(`semester ${n} (exam ${n}: ${examWriters(n)}): ${semesterSteps(n).map((s) => s.name).join('; ')}`, async ({ sharedPage }) => {
       // The flow stops at the last semester whose exam process is automated, so the batch never moves on past a
       // semester it has not sat.
       test.fixme(n > AUTOMATED_THROUGH_SEMESTER, `semester ${n}'s exam process is not automated yet (automated through semester ${AUTOMATED_THROUGH_SEMESTER})`);

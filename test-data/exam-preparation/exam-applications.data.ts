@@ -1,3 +1,5 @@
+import { BATCH_YEAR } from '../../config';
+import { batchSemester } from '../setup/batches.data';
 import { BATCH2022, BranchCode } from '../setup/programmes-branches.data';
 import { ExamCycleData } from '../setup/exam-settings.data';
 import { SubjectData } from '../setup/subjects.data';
@@ -51,8 +53,9 @@ const groupOf = (subjects: SubjectData[], category: SubjectData['category'], fee
   return { papers: list.length, amount: list.reduce((n, s) => n + s[fee], 0) };
 };
 
-/** Every form of a branch for a semester's end-semester exam, in the order the student list shows them. */
-export function expectedApplications(branch: BranchCode, semester: number): ApplicationExpectation[] {
+/** Every form of a batch's branch for an end-semester exam, in the order the student list shows them. */
+export function expectedApplications(branch: BranchCode, exam: number, batch: number = BATCH_YEAR): ApplicationExpectation[] {
+  const semester = batchSemester(batch, exam);
   const papers = regularSubjects(branch, semester);
   const theory = groupOf(papers, 'Theory');
   const practical = groupOf(papers, 'Practical');
@@ -60,7 +63,7 @@ export function expectedApplications(branch: BranchCode, semester: number): Appl
   const finalSemester = semester === LEVEL.semesters;
   const levelFees = [...FORM_LEVEL_FEES, ...(finalSemester ? FINAL_SEMESTER_FEES : [])].reduce((n, label) => n + (levelFee(label) ?? 0), 0);
   const subtotalRegular = theory.amount + practical.amount + project.amount + levelFees;
-  return expectedRoll(branch, semester).map((line) => {
+  return expectedRoll(branch, exam, batch).map((line) => {
     const arrearTheory = groupOf(line.arrears, 'Theory', 'arrearFee');
     const arrearPractical = groupOf(line.arrears, 'Practical', 'arrearFee');
     const subtotalArrear = arrearTheory.amount + arrearPractical.amount + groupOf(line.arrears, 'Project / viva voce', 'arrearFee').amount;

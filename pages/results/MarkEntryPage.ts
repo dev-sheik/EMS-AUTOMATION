@@ -1,7 +1,7 @@
 import { Locator, Page, expect } from '@playwright/test';
-import { BATCH2022, BranchCode, ExamCycleData, cycleOfSemester } from '../../test-data';
+import { BATCH2022, BranchCode, ExamCycleData, batchKey, batchesInExam, cycleOfSemester } from '../../test-data';
 import { AttemptCycle } from '../../test-data/results/marks-plan.data';
-import { MARK_TABLE_HEADINGS, MarkLine, branchNameOf, isBlankAbsentee, markLinesOf, markSummary, majorOf, valuedOutOf } from '../../test-data/results/mark-entry.data';
+import { MARK_TABLE_HEADINGS, MarkLine, branchNameOf, isBlankAbsentee, linesAfterMoves, markLinesOf, markSummary, majorOf, valuedOutOf } from '../../test-data/results/mark-entry.data';
 import { onceConfirm } from '../../utils/confirm';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
@@ -82,12 +82,12 @@ export class MarkEntryPage extends BasePage {
     }
   }
 
-  /** The exam held (year, odd/even semester, term), batch 2022, a major, and which papers (regular, arrear, both). */
-  async show(cycle: ExamCycleData, branch: BranchCode, papers: 'Regular' | 'Arrear' | 'Both' = 'Both'): Promise<void> {
+  /** The exam held (year, odd/even semester, term), a batch (2022 unless another is given), a major, and which papers (regular, arrear, both). */
+  async show(cycle: ExamCycleData, branch: BranchCode, papers: 'Regular' | 'Arrear' | 'Both' = 'Both', batch: number = BATCH2022.year): Promise<void> {
     await this.select(this.yearSelect, String(cycle.year));
     await this.choose(this.tick(`${cycle.semester} Semester`));
     await this.choose(this.tick(cycle.term === 'End semester' ? 'End Semester' : 'Supplementary'));
-    await this.select(this.batchSelect, String(BATCH2022.year));
+    await this.select(this.batchSelect, String(batch));
     const option = this.majorSelect.locator('option', { hasText: new RegExp(`${branchNameOf(branch)}$`) }).first();
     const value = await option.getAttribute('value');
     expect(value, `${branchNameOf(branch)} must be offered as a major`).not.toBeNull();
@@ -96,9 +96,9 @@ export class MarkEntryPage extends BasePage {
     await this.settled();
   }
 
-  async openSheet(cycle: ExamCycleData, branch: BranchCode, papers: 'Regular' | 'Arrear' | 'Both' = 'Both'): Promise<void> {
+  async openSheet(cycle: ExamCycleData, branch: BranchCode, papers: 'Regular' | 'Arrear' | 'Both' = 'Both', batch: number = BATCH2022.year): Promise<void> {
     await this.open();
-    await this.show(cycle, branch, papers);
+    await this.show(cycle, branch, papers, batch);
   }
 
   /* ---------- reading the sheet ---------- */
@@ -138,7 +138,7 @@ export class MarkEntryPage extends BasePage {
       'ESE Min': row['ESE Min'], 'OEX Max': row['OEX Max'], 'VAL Max': row['VAL Max'], 'CON Max': row['CON Max'], 'TOT Max': row['TOT Max'],
       'TOT Min': row['TOT Min'], SEM: row.SEM,
     }, `identity of ${l.registerNo} ${s.code}`).toEqual({
-      'S.No': String(serial), 'Register Number': l.registerNo, Batch: String(BATCH2022.year), Major: majorOf(l.branch), 'Q.P.Code': l.qpCode,
+      'S.No': String(serial), 'Register Number': l.registerNo, Batch: String(l.batch), Major: majorOf(l.branch), 'Q.P.Code': l.qpCode,
       'Sub.Code': codeCell(l), 'CR.': fixed2(s.credits), 'CIA Max': String(s.internalMax), 'CIA Min': String(s.internalMin), 'ESE Max': String(s.externalMax),
       'ESE Min': String(s.externalMin), 'OEX Max': '0', 'VAL Max': String(valuedOutOf(s)), 'CON Max': String(valuedOutOf(s)), 'TOT Max': String(s.totalMax),
       'TOT Min': String(s.totalMin), SEM: String(s.semester),
@@ -219,14 +219,17 @@ export class MarkEntryPage extends BasePage {
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
 
   /**
-   * The consolidated marks of one branch in one cycle. Nothing is entered here: internal marks come from Internal Marks
+   * The consolidated marks of one batch's branch in one cycle. Nothing is entered here: internal marks come from Internal Marks
    * Processing, end-semester marks from Theory and Practical Mark Entry (ensured before this). Every paper is checked
    * against the plan (a different mark fails); results not yet finalized are finalized with Update and checked again.
    */
-  async ensureBranch(attempt: AttemptCycle, cycle: ExamCycleData, branch: BranchCode): Promise<EnsureResult> {
-    const lines = markLinesOf(branch, attempt);
-    await this.openSheet(cycle, branch);
-    await expect(this.dataRows, `the ${branch} papers of ${cycle.name} (nominal roll)`).toHaveCount(lines.length);
+  async ensureBranch(attempt: AttemptCycle, cycle: ExamCycleData, branch: BranchCode, batch: number = BATCH2022.year): Promise<EnsureResult> {
+    const planned = markLinesOf(branch, attempt, batch);
+    // On a later visit a past sheet no longer lists a student who has moved to another batch since.
+    const staying = linesAfterMoves(planned);
+    await this.openSheet(cycle, branch, 'Both', batch);
+    await expect(async () => expect([planned.length, staying.length], `the ${branch} papers of batch ${batch} in ${cycle.name} (nominal roll)`).toContain(await this.dataRows.count())).toPass({ timeout: 10_000 });
+    const lines = (await this.dataRows.count()) === planned.length ? planned : staying;
     if (lines.length === 0) return 'verified';
 
     const rows = await this.readRows();
@@ -242,15 +245,17 @@ export class MarkEntryPage extends BasePage {
     expect(await this.isPublished(), `${cycle.name} is published, so its results cannot be finalized`).toBe(false);
     await this.finalize(pending);
 
-    await this.openSheet(cycle, branch);
+    await this.openSheet(cycle, branch, 'Both', batch);
     await this.expectSheet(lines);
     return 'created';
   }
 
-  /** Both branches' marks in a cycle: a semester's own end-semester cycle, or the supplementary one (pass its data). */
+  /** Every batch's and branch's marks in a cycle: an end-semester exam's own cycle, or the supplementary one (pass its data). */
   async ensureCycle(attempt: AttemptCycle, cycle: ExamCycleData): Promise<Record<string, EnsureResult>> {
     const result: Record<string, EnsureResult> = {};
-    for (const branch of ['CSE', 'ECE'] as const) result[`${cycle.name} ${branch}`] = await this.ensureBranch(attempt, cycle, branch);
+    for (const batch of batchesInExam(attempt)) {
+      for (const branch of ['CSE', 'ECE'] as const) result[batchKey(batch, `${cycle.name} ${branch}`)] = await this.ensureBranch(attempt, cycle, branch, batch);
+    }
     return result;
   }
 

@@ -1,7 +1,7 @@
 import { Download, Locator, Page, expect } from '@playwright/test';
 import { ExamCycleData, cycleOfSemester } from '../../test-data';
 import { AttemptCycle } from '../../test-data/results/marks-plan.data';
-import { paperDateText } from '../../test-data/exam-preparation/end-semester-attendance.data';
+import { paperDateText, paperNameText } from '../../test-data/exam-preparation/end-semester-attendance.data';
 import { DummyPaperPlan, bundleRefPrefix, dummyPapers } from '../../test-data/exam-preparation/dummy-numbering.data';
 import { onceConfirm } from '../../utils/confirm';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
@@ -82,7 +82,7 @@ export class DummyNumberingPage extends PaperScreenPage {
   async expectPaperRow(plan: DummyPaperPlan, cycle: ExamCycleData, numbered: boolean, bundleRef?: string): Promise<void> {
     const cells = this.paperRow(plan.qpCode).getByRole('cell');
     const registered = plan.paper.students.length;
-    await expect(cells.nth(1)).toHaveText(plan.paper.subject.name);
+    await expect(cells.nth(1)).toHaveText(paperNameText(plan.paper.subject.name));
     if (plan.paper.timetable) await expect(cells.nth(2)).toHaveText(paperDateText(plan.paper.timetable));
     await expect(cells.nth(3)).toHaveText(String(registered));
     await expect(cells.nth(4)).toHaveText(String(registered - plan.numbers.length));

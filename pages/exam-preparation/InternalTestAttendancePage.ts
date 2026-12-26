@@ -118,10 +118,19 @@ export class InternalTestAttendancePage extends BasePage {
     return this.paperRows.filter({ hasText: `(${code})` });
   }
 
+  /**
+   * How many students a paper can show as writing it: the class of that time, or its later size. The app lists a past
+   * test's writers from the class as it is today, so someone who joined later is added (as present) and someone who left
+   * is dropped, while the saved present and absent counts stay.
+   */
+  private sizes(line: TestAttendanceLine): RegExp {
+    return new RegExp(`^(${[line.registered, ...line.registeredLater].join('|')})$`);
+  }
+
   /** Registered, present and absent of a paper ("–" until its attendance is taken). */
   async expectPaperCounts(line: TestAttendanceLine, taken: boolean): Promise<void> {
     const cells = this.paperRow(line.entry.subject.code).getByRole('cell');
-    await expect(cells.nth(3)).toHaveText(String(line.registered));
+    await expect(cells.nth(3)).toHaveText(this.sizes(line));
     await expect(cells.nth(4)).toHaveText(taken ? String(line.present) : '–');
     await expect(cells.nth(5)).toHaveText(taken ? String(line.absentees.length) : '–');
   }
@@ -148,7 +157,7 @@ export class InternalTestAttendancePage extends BasePage {
 
   async expectSheetOf(line: TestAttendanceLine): Promise<void> {
     await expect(this.attendancePanel).toContainText(`Attendance · ${line.entry.subject.code}`);
-    await expect(this.presentBoxes).toHaveCount(line.registered);
+    await expect(async () => expect([line.registered, ...line.registeredLater], `students on the sheet of ${line.entry.subject.code}`).toContain(await this.presentBoxes.count())).toPass({ timeout: 10_000 });
   }
 
   /* ---------- the sheet ---------- */
@@ -163,7 +172,8 @@ export class InternalTestAttendancePage extends BasePage {
 
   /** The sheet as saved: the absentees unticked and listed, everyone else ticked, and the abstract's counts. */
   async expectSheet(line: TestAttendanceLine): Promise<void> {
-    await expect(this.abstract).toContainText(`Total registered: ${line.registered} · Present: ${line.present} · Absent: ${line.absentees.length}`);
+    const listed = await this.presentBoxes.count(); // the class of that time, or its later size (see sizes)
+    await expect(this.abstract).toContainText(`Total registered: ${listed} · Present: ${listed - line.absentees.length} · Absent: ${line.absentees.length}`);
     const absent = new Set(line.absentees.map((s) => expectedRegisterNo(s)));
     for (const box of await this.presentBoxes.all()) {
       const name = (await box.getAttribute('aria-label')) as string;
@@ -261,7 +271,7 @@ export class InternalTestAttendancePage extends BasePage {
     for (const line of lines) {
       const key = `${test.code} ${line.entry.subject.code}`;
       const cells = this.paperRow(line.entry.subject.code).getByRole('cell');
-      await expect(cells.nth(3), `students writing ${key}`).toHaveText(String(line.registered));
+      await expect(cells.nth(3), `students writing ${key}`).toHaveText(this.sizes(line));
       if (((await cells.nth(4).textContent()) ?? '').trim() === '–') {
         await this.choosePaper(line);
         if (line.absentees.length === 0) {

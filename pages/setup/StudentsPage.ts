@@ -1,5 +1,5 @@
 import { Download, Locator, Page, expect } from '@playwright/test';
-import { BATCH2022, BranchCode, INSTITUTION_CODE, StudentData, STUDENTS, studentsOf, expectedRegisterNo } from '../../test-data';
+import { BATCH2022, BranchCode, FIRST_LATERAL_SERIAL, INSTITUTION_CODE, LATERAL_STUDENTS, StudentData, breakOf, studentsOf, expectedRegisterNo } from '../../test-data';
 import { writeStudentImport } from '../../utils/excel';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
@@ -87,9 +87,9 @@ export class StudentsPage extends BasePage {
     return (await this.yearSelect.locator(`option[value="${year}"]`).count()) > 0;
   }
 
-  /** Shows one branch of batch 2022. The year must already exist. */
-  async show(branch: BranchCode): Promise<void> {
-    await this.yearSelect.selectOption(String(BATCH2022.year));
+  /** Shows one branch of a batch (2022 unless another is given). The year must already exist. */
+  async show(branch: BranchCode, batch: number = BATCH2022.year): Promise<void> {
+    await this.yearSelect.selectOption(String(batch));
     const value = await this.branchSelect.locator('option', { hasText: BRANCH_NAME[branch] }).first().getAttribute('value');
     expect(value, `branch ${BRANCH_NAME[branch]} must be in the branch list`).not.toBeNull();
     await this.branchSelect.selectOption(value as string);
@@ -127,6 +127,15 @@ export class StudentsPage extends BasePage {
     await this.guardianRelation.fill(data.guardianRelation);
     await this.phone.fill(data.phone);
     await this.email.fill(data.email);
+    if (data.lateralFrom !== undefined) {
+      await this.group('Mode of admission').getByLabel('Lateral', { exact: true }).check();
+      await this.semesterAdmitted.fill(String(data.lateralFrom));
+    }
+  }
+
+  /** The semester a student was admitted to: 1, or a later one for a lateral entry, transfer or rejoin. */
+  get semesterAdmitted(): Locator {
+    return this.page.locator('#stu-semesterAdmitted');
   }
 
   async expectValues(data: StudentData): Promise<void> {
@@ -142,12 +151,16 @@ export class StudentsPage extends BasePage {
     await expect(this.guardianRelation).toHaveValue(data.guardianRelation);
     await expect(this.phone).toHaveValue(data.phone);
     await expect(this.email).toHaveValue(data.email);
+    if (data.lateralFrom !== undefined) {
+      await expect(this.group('Mode of admission').getByLabel('Lateral', { exact: true })).toBeChecked();
+      await expect(this.semesterAdmitted).toHaveValue(String(data.lateralFrom));
+    }
   }
 
-  /** Opens a batch-2022 student and sets the Status choice (and the semester it applies from), then saves. */
+  /** Opens a student and sets the Status choice (and the semester it applies from), then saves. */
   async changeStatus(student: StudentData, label: 'Alive' | 'Break' | 'Discontinued', semester?: number): Promise<void> {
     await this.open();
-    await this.show(student.branch);
+    await this.show(student.branch, student.batch);
     await this.studentButton(student.name).click();
     await expect(this.name).toHaveValue(student.name);
     await this.group('Status').getByLabel(label, { exact: true }).check();
@@ -217,58 +230,70 @@ export class StudentsPage extends BasePage {
     return this.dialog.getByRole('checkbox');
   }
 
-  /** True when every student of the branch already holds the number the data set expects. */
-  async allNumbered(branch: BranchCode): Promise<boolean> {
-    for (const student of studentsOf(branch)) {
+  /** True when every one of these students already holds the number the data set expects. */
+  async allNumbered(students: readonly StudentData[]): Promise<boolean> {
+    for (const student of students) {
       const text = (await this.row(student.admissionNo).textContent()) ?? '';
       if (!text.includes(expectedRegisterNo(student))) return false;
     }
     return true;
   }
 
-  async ensureRegisterNumbers(branch: BranchCode): Promise<EnsureResult> {
-    await this.show(branch);
-    await expect(this.row(studentsOf(branch)[0]!.admissionNo)).toBeVisible();
-    if (await this.allNumbered(branch)) return 'verified';
+  /** The register numbers of one mode of admission in a batch's branch: regular students from 001, lateral entry from 301. */
+  private async ensureNumbersOf(students: readonly StudentData[], mode: 'Regular' | 'Lateral entry'): Promise<EnsureResult> {
+    const [first] = students as readonly [StudentData];
+    await this.show(first.branch, first.batch);
+    await expect(this.row(first.admissionNo)).toBeVisible();
+    if (await this.allNumbered(students)) return 'verified';
 
-    const count = studentsOf(branch).length;
-    const prefix = expectedRegisterNo(studentsOf(branch)[0]!).slice(0, -3);
+    const count = students.length;
+    const word = mode.toLowerCase();
+    const prefix = expectedRegisterNo(first).slice(0, -3);
     await this.openRegisterNumbers();
+    if (mode !== 'Regular') {
+      // Each mode numbers from its own range; the screen proposes the first free number of the mode chosen.
+      await this.dialog.getByLabel(/^Mode of admission/).selectOption({ label: mode });
+      await expect(this.dialog.getByLabel(/^Starting number/)).toHaveValue(String(FIRST_LATERAL_SERIAL));
+    }
     await expect(this.dialog).toContainText(INSTITUTION_CODE);
     await expect(this.dialog).toContainText(prefix);
-    await expect(this.dialog).toContainText(`${count} regular to number now`);
+    await expect(this.dialog).toContainText(`${count} ${word} to number now`);
     await this.registerConfirm.check();
-    await this.dialog.getByRole('button', { name: `Generate ${count} regular register numbers` }).click();
+    await this.dialog.getByRole('button', { name: `Generate ${count} ${word} register numbers` }).click();
     await expect(this.dialog.getByRole('status')).toContainText(`Numbered ${count} students`);
     await this.closeDialog();
 
-    for (const student of studentsOf(branch)) {
-      await expect(this.row(student.admissionNo)).toContainText(expectedRegisterNo(student));
-    }
+    for (const student of students) await expect(this.row(student.admissionNo)).toContainText(expectedRegisterNo(student));
     return 'created';
+  }
+
+  /** The register numbers of the students a batch's branch admitted to its first year. */
+  async ensureRegisterNumbers(branch: BranchCode, batch: number = BATCH2022.year): Promise<EnsureResult> {
+    return this.ensureNumbersOf(studentsOf(branch, batch), 'Regular');
   }
 
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
 
   /**
-   * Like Subjects, the year filter only offers years that already have students, so batch 2022 cannot be started from
-   * the form on an empty system. The first student is loaded through the screen's own Excel import.
+   * Like Subjects, the year filter offers the batches listed in Entity Setting (older app versions: only years that already
+   * have students, so there the first student is loaded through the screen's own Excel import).
    */
-  async ensureYear(): Promise<EnsureResult> {
+  async ensureYear(batch: number = BATCH2022.year): Promise<EnsureResult> {
     await this.open();
-    if (await this.hasYear(BATCH2022.year)) return 'verified';
+    if (await this.hasYear(batch)) return 'verified';
 
-    const opener = studentsOf('CSE')[0] as StudentData;
-    const file = await writeStudentImport(`students-${BATCH2022.year}-opener.xlsx`, BATCH2022.year, [opener]);
+    const opener = studentsOf('CSE', batch)[0] as StudentData;
+    const file = await writeStudentImport(`students-${batch}-opener.xlsx`, batch, [opener]);
     await this.importWorkbook(file, 1);
 
     await this.open();
-    expect(await this.hasYear(BATCH2022.year), `batch ${BATCH2022.year} should now be offered`).toBe(true);
+    expect(await this.hasYear(batch), `batch ${batch} should now be offered`).toBe(true);
     return 'created';
   }
 
-  async ensureStudent(data: StudentData): Promise<EnsureResult> {
-    await this.show(data.branch);
+  /** One student, in the batch they were admitted to (or in the batch they sit with now, when given). */
+  async ensureStudent(data: StudentData, batch: number = data.batch): Promise<EnsureResult> {
+    await this.show(data.branch, batch);
     const existing = this.studentButton(data.name);
     if ((await existing.count()) > 0) {
       await existing.click();
@@ -285,17 +310,58 @@ export class StudentsPage extends BasePage {
     return 'created';
   }
 
-  async ensureBranchStudents(branch: BranchCode): Promise<Record<string, EnsureResult>> {
+  async ensureBranchStudents(branch: BranchCode, batch: number = BATCH2022.year): Promise<Record<string, EnsureResult>> {
     const result: Record<string, EnsureResult> = {};
-    for (const student of studentsOf(branch)) result[student.admissionNo] = await this.ensureStudent(student);
+    for (const student of studentsOf(branch, batch)) result[student.admissionNo] = await this.ensureStudent(student);
     return result;
   }
 
-  /** Year 2022, every student, then register numbers for both branches. */
-  async ensureAll(): Promise<Record<string, EnsureResult>> {
-    const result: Record<string, EnsureResult> = { [`year ${BATCH2022.year}`]: await this.ensureYear() };
-    for (const student of STUDENTS) result[student.admissionNo] = await this.ensureStudent(student);
-    for (const branch of ['CSE', 'ECE'] as const) result[`register numbers ${branch}`] = await this.ensureRegisterNumbers(branch);
+  /**
+   * The batch's year, every student it admits to its first year, then register numbers for both branches. A student who has
+   * since moved on to the junior batch (a rejoin) is looked up there.
+   */
+  async ensureAll(batch: number = BATCH2022.year): Promise<Record<string, EnsureResult>> {
+    const result: Record<string, EnsureResult> = { [`year ${batch}`]: await this.ensureYear(batch) };
+    const stayed: Record<BranchCode, StudentData[]> = { CSE: [], ECE: [] };
+    for (const branch of ['CSE', 'ECE'] as const) {
+      for (const student of studentsOf(branch, batch)) {
+        const moved = await this.movedTo(student);
+        if (moved === undefined) stayed[branch].push(student);
+        result[student.admissionNo] = await this.ensureStudent(student, moved);
+      }
+    }
+    for (const branch of ['CSE', 'ECE'] as const) result[batch === BATCH2022.year ? `register numbers ${branch}` : `${batch} register numbers ${branch}`] = await this.ensureNumbersOf(stayed[branch], 'Regular');
+    return result;
+  }
+
+  /** The junior batch a student with a planned break is in by now, or undefined while they are still in their own. */
+  private async movedTo(student: StudentData): Promise<number | undefined> {
+    const later = breakOf(student.admissionNo)?.toBatch;
+    if (later === undefined || !(await this.hasYear(later))) return undefined;
+    await this.show(student.branch, later);
+    return (await this.studentButton(student.name).count()) > 0 ? later : undefined;
+  }
+
+  /** Whether a student is on the list of the batch they were admitted to. */
+  async has(student: StudentData): Promise<boolean> {
+    await this.open();
+    await this.show(student.branch, student.batch);
+    return (await this.studentButton(student.name).count()) > 0;
+  }
+
+  /**
+   * The lateral entry students of a batch: added when the batch starts the semester they join in (they would not be on an
+   * earlier roll anyway), then numbered from the lateral entry range.
+   */
+  async ensureLateralEntry(batch: number): Promise<Record<string, EnsureResult>> {
+    const result: Record<string, EnsureResult> = {};
+    await this.open();
+    for (const branch of ['CSE', 'ECE'] as const) {
+      const students = LATERAL_STUDENTS.filter((s) => s.batch === batch && s.branch === branch);
+      if (students.length === 0) continue;
+      for (const student of students) result[student.admissionNo] = await this.ensureStudent(student);
+      result[`${batch} lateral entry register numbers ${branch}`] = await this.ensureNumbersOf(students, 'Lateral entry');
+    }
     return result;
   }
 }

@@ -4,7 +4,7 @@ import { BATCH2022 } from './programmes-branches.data';
  * Internal Test Settings (SU-15): the internal tests of a programme category (level), each with the components it has
  * (marks, TQA, attendance) and its maximum marks per kind of paper (theory, practical, project).
  *
- * The tests belong to the UG level of batch 2022 and serve every semester: the Internal Test Timetable dates the papers
+ * The tests belong to the UG level and serve every batch and semester: the Internal Test Timetable dates the papers
  * of each test per exam cycle, Internal Test Attendance takes attendance against it (the screen opens on the first test
  * that has attendance) and Internal Marks Processing records the internal mark of each subject.
  *
