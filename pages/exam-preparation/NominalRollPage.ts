@@ -2,8 +2,10 @@ import { Download, Locator, Page, expect } from '@playwright/test';
 import { BATCH2022, BranchCode, ExamCycleData, RollLine, SUPPLEMENTARY_CYCLE, batchKey, batchesInExam, cycleOfSemester, expectedRollOf, rollSummary, rupees } from '../../test-data';
 import type { AttemptCycle } from '../../test-data/results/marks-plan.data';
 import { BasePage } from '../BasePage';
+import { readRows } from '../../utils/table';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
 import { onceConfirm } from '../../utils/confirm';
+import { choiceOption } from '../../utils/choice';
 
 /** The exam cycle of an attempt: a semester's end-semester cycle, or the supplementary one after semester 8. */
 const cycleOf = (attempt: AttemptCycle): ExamCycleData => (attempt === 'SUPPLEMENTARY' ? SUPPLEMENTARY_CYCLE : cycleOfSemester(attempt));
@@ -79,11 +81,11 @@ export class NominalRollPage extends BasePage {
   }
 
   private semesterBox(semester: ExamCycleData['semester']): Locator {
-    return this.page.getByRole('checkbox', { name: `${semester} Semester`, exact: true });
+    return choiceOption(this.page, `${semester} Semester`);
   }
 
   private termBox(term: ExamCycleData['term']): Locator {
-    return this.page.getByRole('checkbox', { name: term === 'End semester' ? 'End Semester' : 'Supplementary', exact: true });
+    return choiceOption(this.page, term === 'End semester' ? 'End Semester' : 'Supplementary');
   }
 
   /**
@@ -171,25 +173,38 @@ export class NominalRollPage extends BasePage {
    */
   async expectRoll(branch: BranchCode, attempt: AttemptCycle, batch: number = BATCH2022.year): Promise<void> {
     const roll = expectedRollOf(branch, attempt, batch);
-    await expect(this.studentRows).toHaveCount(roll.length);
     const papers = roll[0]?.papers.length ?? 0;
     await expect(this.table.getByRole('columnheader', { name: /^Paper \d+$/ })).toHaveCount(papers);
 
-    for (const [i, line] of roll.entries()) {
-      const cells = this.studentRows.nth(i).getByRole('cell');
-      await expect(cells.nth(0)).toHaveText(String(i + 1));
-      await expect(cells.nth(1)).toHaveText(line.registerNo);
-      await expect(cells.nth(2)).toHaveText(line.student.name);
-      await expect(cells.nth(3)).toHaveText(String(line.semester));
-      for (const [p, code] of line.papers.entries()) {
-        await expect(cells.nth(4 + p)).toContainText(code);
-        await expect(this.tick(line.student.name, code)).toBeChecked({ checked: line.papersTicked });
-      }
-      for (const arrear of line.arrears) await expect(this.arrearTick(line.student.name, arrear.code)).toBeChecked();
-      // After the papers: improvement / additional, subjects, fees.
-      await expect(cells.nth(4 + papers + 1)).toHaveText(String(line.subjects));
-      await expect(cells.nth(4 + papers + 2)).toHaveText(rupees(line.fee));
-    }
+    const expected = roll.map((line, i) => ({
+      student: `${i + 1} ${line.registerNo} ${line.student.name}, semester ${line.semester}`,
+      papers: line.papers.map((code) => `${code}${line.papersTicked ? ' ticked' : ''}`),
+      arrears: line.arrears.map((s) => s.code).sort(),
+      subjects: String(line.subjects),
+      fee: rupees(line.fee),
+    }));
+    // The whole roll is read at once: a student's line, and under it the lines of their arrear papers.
+    await expect
+      .poll(async () => {
+        const shown: typeof expected = [];
+        for (const row of await readRows(this.table.locator('tbody > tr'))) {
+          const ticks = row.boxes.map((b) => ({ code: b.label.slice(b.label.lastIndexOf(': ') + 2), checked: b.checked }));
+          if (row.cells[0] === '') {
+            shown.at(-1)?.arrears.push(...ticks.filter((t) => t.checked).map((t) => t.code.replace(/^arrear /, '')));
+            shown.at(-1)?.arrears.sort();
+            continue;
+          }
+          shown.push({
+            student: `${row.cells[0]} ${row.cells[1]} ${row.cells[2]}, semester ${row.cells[3]}`,
+            papers: ticks.map((t) => `${t.code}${t.checked ? ' ticked' : ''}`),
+            arrears: [],
+            subjects: row.cells[4 + papers + 1] ?? '',
+            fee: row.cells[4 + papers + 2] ?? '',
+          });
+        }
+        return shown;
+      })
+      .toEqual(expected);
     await this.expectSummary(branch, attempt, batch);
   }
 

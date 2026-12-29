@@ -6,8 +6,11 @@ import { branchNameOf, movesLater } from '../../test-data/results/mark-entry.dat
 import { EXTERNAL_MARKS_TEXT, PracticalSheet, VALUATION_SESSION, practicalSheets } from '../../test-data/results/external-marks.data';
 import { StaffData } from '../../test-data/setup/staff.data';
 import { onceConfirm } from '../../utils/confirm';
+import { chooseStaff } from '../../utils/staffPicker';
 import { BasePage } from '../BasePage';
+import { readRows } from '../../utils/table';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
+import { choiceOption } from '../../utils/choice';
 
 /**
  * Practical Mark Entry by register number (RS-06): choose the exam cycle, batch, programme and practical course, Load
@@ -102,11 +105,7 @@ export class PracticalMarkEntryPage extends BasePage {
   }
 
   async pickStaff(picker: Locator, staff: StaffData): Promise<void> {
-    await picker.click();
-    await picker.fill(staff.code);
-    const name = staff.name.replace(/\./g, '\\.');
-    await this.page.getByRole('option', { name: new RegExp(`^${name}`) }).first().click();
-    await expect(picker).toHaveValue(new RegExp(`^${name}`));
+    await chooseStaff(this.page, picker, staff);
   }
 
   async enterAndUpload(sheet: PracticalSheet): Promise<void> {
@@ -118,7 +117,7 @@ export class PracticalMarkEntryPage extends BasePage {
     await this.pickStaff(this.page.locator('#pm-external'), sheet.externalExaminer);
     await this.pickStaff(this.page.locator('#pm-entered'), sheet.enteredBy);
     await this.dateBox.fill(sheet.valuationDate);
-    const session = this.selection.getByRole('checkbox', { name: VALUATION_SESSION, exact: true });
+    const session = choiceOption(this.selection, VALUATION_SESSION);
     if (!(await session.isChecked())) await session.check();
 
     onceConfirm(this.page, (d) => {
@@ -134,11 +133,19 @@ export class PracticalMarkEntryPage extends BasePage {
 
   /** Every student's total (or AB) as the plan gives it, and the sheet locked. Someone who has moved to another batch since is no longer listed. */
   async expectSheet(sheet: PracticalSheet): Promise<void> {
-    for (const s of sheet.students) {
-      if (movesLater(s.line) && (await this.row(s.line.registerNo).count()) === 0) continue;
-      const cells = this.row(s.line.registerNo).getByRole('cell');
-      await expect(cells.nth(-2), `${sheet.subject.code} ${s.line.registerNo} total`).toHaveText(String(s.valMark));
-    }
+    await expect
+      .poll(
+        async () => {
+          // Each row's Total (the cell before the ESE mark), by the register number its "absent" box names.
+          const totals = new Map((await readRows(this.marks.locator('tbody > tr'))).map((r) => [r.boxes.find((b) => b.label.endsWith(' absent'))?.label.replace(/ absent$/, ''), r.cells.at(-2)]));
+          return sheet.students.map((s) => {
+            const total = totals.get(s.line.registerNo) ?? (movesLater(s.line) ? String(s.valMark) : 'not listed');
+            return `${s.line.registerNo}: ${total}`;
+          });
+        },
+        { message: `${sheet.subject.code} ${sheet.branch}` },
+      )
+      .toEqual(sheet.students.map((s) => `${s.line.registerNo}: ${s.valMark}`));
     expect(await this.isLocked(), `${sheet.subject.code} (${sheet.branch}) must be uploaded and locked`).toBe(true);
   }
 

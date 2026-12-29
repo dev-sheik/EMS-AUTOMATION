@@ -1,6 +1,6 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { IndividualMarkEntryPage } from '../../pages/results/IndividualMarkEntryPage';
-import { STUDENTS, type StudentData, cycleOfSemester, expectedRegisterNo } from '../../test-data';
+import { LATERAL_STUDENTS, STUDENTS, type StudentData, cycleOfSemester, expectedRegisterNo } from '../../test-data';
 import { INDIVIDUAL_TEXT, papersOfStudent } from '../../test-data/results/individual-mark-entry.data';
 import { plannedOutcome } from '../../test-data/results/marks-plan.data';
 
@@ -23,6 +23,16 @@ const byAdmission = (no: string) => STUDENTS.find((s) => s.admissionNo === no) a
 const arrearStudent = byAdmission(STUDENTS.find((s) => plannedOutcome(s.admissionNo, 'CS1003'))?.admissionNo as string);
 const karthik = STUDENTS[0] as StudentData;
 const sharedRoll = karthik.rollNo;
+// A roll number only one student on the roll has. With full classes both branches use every number up to 100, so it is the
+// lateral entry student's, who is on the rolls from semester 3 (there is none with batch 2022 alone and full classes).
+const alone = STUDENTS.find((s) => STUDENTS.filter((o) => o.rollNo === s.rollNo).length === 1);
+const lateral = LATERAL_STUDENTS[0];
+const byRoll = alone ? { student: alone, semester: SEMESTER } : lateral ? { student: lateral, semester: lateral.lateralFrom as number } : undefined;
+const lookups: readonly [string, StudentData, string, number][] = [
+  ['register number', karthik, expectedRegisterNo(karthik), SEMESTER],
+  ['admission number', karthik, karthik.admissionNo, SEMESTER],
+  ...(byRoll ? [['roll number', byRoll.student, byRoll.student.rollNo, byRoll.semester] as [string, StudentData, string, number]] : []),
+];
 
 test.describe(`Individual Mark Entry (RS-02), semester ${SEMESTER}`, () => {
   test.describe.configure({ mode: 'serial' });
@@ -37,17 +47,12 @@ test.describe(`Individual Mark Entry (RS-02), semester ${SEMESTER}`, () => {
   test('a student is found by register number, by admission number, and by a roll number only they have', async ({ sharedPage }, testInfo) => {
     testInfo.annotations.push({ type: 'rule', description: 'RS-02-R1' });
     const ie = new IndividualMarkEntryPage(sharedPage);
-    const unique = STUDENTS.find((s) => STUDENTS.filter((o) => o.rollNo === s.rollNo).length === 1) as StudentData;
-    for (const [how, student, query] of [
-      ['register number', karthik, expectedRegisterNo(karthik)],
-      ['admission number', karthik, karthik.admissionNo],
-      ['roll number', unique, unique.rollNo],
-    ] as const) {
+    for (const [how, student, query, semester] of lookups) {
       await test.step(`${how} ${query}`, async () => {
         await ie.open();
-        await ie.chooseCycle(cycle);
+        await ie.chooseCycle(cycleOfSemester(semester));
         await ie.get(query);
-        await ie.expectStudent(student, SEMESTER);
+        await ie.expectStudent(student, semester);
       });
     }
   });

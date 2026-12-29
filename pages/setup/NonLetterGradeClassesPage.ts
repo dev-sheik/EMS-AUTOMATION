@@ -18,6 +18,8 @@ export class NonLetterGradeClassesPage extends BasePage {
   readonly description: Locator;
   readonly pass: Locator;
   readonly reappear: Locator;
+  /** A class that is neither a pass nor a re-appear; app versions before 2026-12-28 leave both boxes empty instead. */
+  readonly neither: Locator;
 
   constructor(page: Page) {
     super(page);
@@ -31,6 +33,7 @@ export class NonLetterGradeClassesPage extends BasePage {
     this.description = page.locator('#nl-description');
     this.pass = page.getByLabel('PASS', { exact: true });
     this.reappear = page.getByLabel('RE-APPEAR', { exact: true });
+    this.neither = page.getByRole('radio', { name: 'Neither', exact: true });
   }
 
   async open(): Promise<void> {
@@ -59,10 +62,20 @@ export class NonLetterGradeClassesPage extends BasePage {
     await expect(this.code).toHaveValue('');
   }
 
-  /** Ticks exactly the boxes the result needs. */
+  /** Whether the result is a choice of PASS / RE-APPEAR / Neither (app since 2026-12-28) instead of two tick boxes. */
+  async hasNeither(): Promise<boolean> {
+    return (await this.neither.count()) > 0;
+  }
+
+  /** Chooses the result; a radio button cannot be unticked, so a FAIL is chosen with "Neither" where the app has it. */
   async setResult(result: NonLetterResult): Promise<void> {
-    await this.pass.setChecked(result === 'PASS');
-    await this.reappear.setChecked(result === 'RE-APPEAR');
+    if (result === 'PASS') await this.pass.check();
+    else if (result === 'RE-APPEAR') await this.reappear.check();
+    else if (await this.hasNeither()) await this.neither.check();
+    else {
+      await this.pass.uncheck();
+      await this.reappear.uncheck();
+    }
   }
 
   async fillForm(c: NonLetterGradeData): Promise<void> {
@@ -76,6 +89,7 @@ export class NonLetterGradeClassesPage extends BasePage {
     await expect(this.description).toHaveValue(c.description);
     await expect(this.pass).toBeChecked({ checked: c.result === 'PASS' });
     await expect(this.reappear).toBeChecked({ checked: c.result === 'RE-APPEAR' });
+    if (await this.hasNeither()) await expect(this.neither).toBeChecked({ checked: c.result === 'FAIL' });
   }
 
   async expectRow(c: NonLetterGradeData): Promise<void> {

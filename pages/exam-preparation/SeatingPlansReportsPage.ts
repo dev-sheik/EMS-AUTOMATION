@@ -10,11 +10,13 @@ import {
   SEATING_PLAN,
   SeatingPlanSettings,
   expectedSessionSeating,
+  planOf,
   seatTitle,
   seatingSessions,
 } from '../../test-data/exam-preparation/seating-plans.data';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
+import { choiceOption } from '../../utils/choice';
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -223,11 +225,11 @@ export class SeatingPlansReportsPage extends BasePage {
   /* ---------- the plan's settings ---------- */
 
   patternBox(pattern: keyof typeof PATTERN_LABEL): Locator {
-    return this.patternGroup.getByRole('checkbox', { name: PATTERN_LABEL[pattern], exact: true });
+    return choiceOption(this.patternGroup, PATTERN_LABEL[pattern]);
   }
 
   seedBox(arrangement: keyof typeof ARRANGEMENT_LABEL): Locator {
-    return this.seedGroup.getByRole('checkbox', { name: ARRANGEMENT_LABEL[arrangement], exact: true });
+    return choiceOption(this.seedGroup, ARRANGEMENT_LABEL[arrangement]);
   }
 
   /** Moves the named halls into the plan in that order (Select halls dialog), then saves the dialog. */
@@ -299,9 +301,15 @@ export class SeatingPlansReportsPage extends BasePage {
     for (const use of expected.halls) {
       await expect(this.hallCard(use.hall)).toContainText(`Seated ${use.used} of ${use.capacity} · unused ${use.unused}`);
     }
-    for (const seat of expected.seats) {
-      await expect(this.hallCard(seat.hall).getByTitle(seatTitle(seat), { exact: true }), `seat of ${seat.candidate.registerNo}`).toBeVisible();
-    }
+    // Who sits where, read from every hall of the galley at once (a taken seat's hover text names the student).
+    await expect
+      .poll(async () => {
+        const shown = await this.galley.locator('section[aria-label^="Hall "]').evaluateAll((halls) =>
+          halls.flatMap((hall) => [...hall.querySelectorAll('[title^="Seat "]')].map((seat) => `${(hall.getAttribute('aria-label') ?? '').slice('Hall '.length)}: ${seat.getAttribute('title') ?? ''}`)),
+        );
+        return shown.filter((line) => line.includes(' (')).sort();
+      })
+      .toEqual(expected.seats.map((seat) => `${seat.hall}: ${seatTitle(seat)}`).sort());
   }
 
   /** The Question papers table: each paper's code and chairs, then the total. */
@@ -320,8 +328,8 @@ export class SeatingPlansReportsPage extends BasePage {
 
   /* ---------- the saved plan, as the screen loaded it ---------- */
 
-  /** The saved plan has the data set's settings and gives every student the expected hall and seat. */
-  expectSavedPlan(expected: ExpectedSeating, plan: SeatingPlanSettings = SEATING_PLAN): void {
+  /** The saved plan has the data set's settings, the session's halls, and gives every student the expected hall and seat. */
+  expectSavedPlan(expected: ExpectedSeating, plan: SeatingPlanSettings = { ...SEATING_PLAN, halls: expected.halls.map((h) => h.hall) }): void {
     const saved = this.source.plan;
     expect(saved, 'a saved seating plan').not.toBeNull();
     expect({ pattern: saved!.pattern, arrangement: saved!.arrangement, hallOrder: saved!.hallOrder }).toEqual({
@@ -416,26 +424,27 @@ export class SeatingPlansReportsPage extends BasePage {
    * galley, saved, and checked again after a fresh visit.
    */
   async ensureSession(semesterNo: number, session: ExamSessionData): Promise<EnsureResult> {
+    const plan = planOf(session);
     const expected = expectedSessionSeating(session);
-    expect(expected.unseated, `every student of ${session.date} has a seat in ${SEATING_PLAN.halls.join(', ')}`).toEqual([]);
+    expect(expected.unseated, `every student of ${session.date} has a seat in ${plan.halls.join(', ')}`).toEqual([]);
     await this.openSession(semesterNo, session.date, session.session);
     expect(this.source.students.map((s) => s.registerNo).sort(), `students of ${session.date}`).toEqual(expected.seats.map((s) => s.candidate.registerNo).sort());
 
     if (this.source.plan !== null) {
-      this.expectSavedPlan(expected);
+      this.expectSavedPlan(expected, plan);
       await expect(this.status).toHaveText(this.source.plan.lockedAt ? 'LOCKED' : 'SAVED');
       return 'verified';
     }
 
     await expect(this.status).toHaveCount(0);
-    await this.applySettings(SEATING_PLAN);
+    await this.applySettings(plan);
     await expect(this.status).toHaveText('EDITING');
     await this.expectGalley(expected);
     await this.save();
 
     await this.openSession(semesterNo, session.date, session.session);
-    this.expectSavedPlan(expected);
-    await this.expectSettings(SEATING_PLAN);
+    this.expectSavedPlan(expected, plan);
+    await this.expectSettings(plan);
     await this.expectGalley(expected);
     return 'created';
   }

@@ -1,3 +1,5 @@
+import { CLASS_SIZE } from '../../config';
+
 export interface SeatPos {
   row: number;
   column: number;
@@ -44,11 +46,29 @@ export const seatNumberAt = (h: HallData, pos: SeatPos): number | null => expect
 /** Seats that can be given to students: occupants minus the damaged seats that carry a number. */
 export const availableSeats = (h: HallData): number => h.occupants - h.damaged.filter((d) => seatNumberAt(h, d) !== null).length;
 
+/** A classroom numbered row by row, so that the seats of a bench are side by side. */
+const classroom = (name: string, rows: number, columns: number): HallData => ({
+  name, rows, columns, numberingOrder: 'Horizontal', direction: 'Straight', occupants: rows * columns, damaged: [],
+});
+
+/**
+ * The first three halls are the ones the module specs work with. Full classes need many more: two years write in one
+ * session, about 410 students of both departments.
+ */
 export const EXAM_HALLS: readonly HallData[] = [
   { name: 'Hall A101', rows: 5, columns: 6, numberingOrder: 'Vertical', direction: 'Straight', occupants: 30, damaged: [] },
   // 6 x 5 = 30 grid cells but only 28 seats, so the last two cells are empty.
   { name: 'Hall A102', rows: 6, columns: 5, numberingOrder: 'Horizontal', direction: 'Curved', occupants: 28, damaged: [{ row: 1, column: 2 }, { row: 3, column: 3 }] },
   { name: 'Hall B201', rows: 8, columns: 5, numberingOrder: 'Vertical', direction: 'Curved', occupants: 36, damaged: [{ row: 2, column: 1 }] },
+  ...(CLASS_SIZE > 0
+    ? [
+        ...['A103', 'A104', 'A105', 'A106', 'A201', 'A202', 'A203', 'A204'].map((n) => classroom(`Hall ${n}`, 5, 6)),
+        classroom('Hall B202', 6, 6),
+        classroom('Hall B203', 6, 6),
+        classroom('Drawing Hall', 6, 8),
+        classroom('Seminar Hall', 6, 10),
+      ]
+    : []),
 ];
 
 /** A throw-away hall for the add, edit and delete test. */

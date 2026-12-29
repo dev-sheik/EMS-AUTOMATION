@@ -6,6 +6,7 @@ import { DummyPaperPlan, bundleRefPrefix, dummyPapers } from '../../test-data/ex
 import { onceConfirm } from '../../utils/confirm';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
 import { PaperScreenPage } from './PaperScreenPage';
+import { expectRows, readRows } from '../../utils/table';
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -57,13 +58,8 @@ export class DummyNumberingPage extends PaperScreenPage {
 
   /** The numbers shown for the chosen paper (saved, or the unsaved preview), by register number; null where empty. */
   async shownNumbers(): Promise<Map<string, number | null>> {
-    const shown = new Map<string, number | null>();
-    for (const row of await this.numberRows.all()) {
-      const cells = row.getByRole('cell');
-      const text = ((await cells.nth(3).textContent()) ?? '').trim();
-      shown.set(((await cells.nth(1).textContent()) ?? '').trim(), text === '' ? null : Number(text));
-    }
-    return shown;
+    const rows = await readRows(this.numberRows);
+    return new Map(rows.map(({ cells }) => [cells[1] ?? '', cells[3] === '' ? null : Number(cells[3])]));
   }
 
   /**
@@ -94,10 +90,11 @@ export class DummyNumberingPage extends PaperScreenPage {
 
   /** The chosen paper's students (present ones only), in register number order, with their planned numbers. */
   async expectNumbers(plan: DummyPaperPlan): Promise<void> {
-    await expect(this.numberRows).toHaveCount(plan.numbers.length);
-    for (const [i, n] of plan.numbers.entries()) {
-      await expect(this.numberRows.nth(i).getByRole('cell')).toHaveText([String(i + 1), n.registerNo, n.student.name, String(n.dummyNo)]);
-    }
+    await expectRows(
+      this.numberRows,
+      (row) => row.cells,
+      plan.numbers.map((n, i) => [String(i + 1), n.registerNo, n.student.name, String(n.dummyNo)]),
+    );
     await expect(this.fromInput).toHaveValue(String(plan.fromNo));
   }
 

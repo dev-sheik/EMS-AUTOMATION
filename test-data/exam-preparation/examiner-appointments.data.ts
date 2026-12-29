@@ -1,3 +1,4 @@
+import { remember } from '../remember';
 import { batchesInExam } from '../setup/batches.data';
 import { ExamCycleData, cycleOfSemester } from '../setup/exam-settings.data';
 import { HOLIDAYS } from '../setup/holidays.data';
@@ -127,7 +128,10 @@ function sessionFinder(exam: number, timetable: readonly TimetableEntry[]): (pap
 }
 
 /** Every appointment of an exam's cycle, one per batch's subject. */
-export function appointmentsOfSemester(semester: number): AppointmentData[] {
+export const appointmentsOfSemester = (semester: number): AppointmentData[] => remember(appointments, String(semester), () => appointmentsIn(semester));
+const appointments = new Map<string, AppointmentData[]>();
+
+function appointmentsIn(semester: number): AppointmentData[] {
   const tag = cycleTag(cycleOfSemester(semester));
   const letterDate = addDays(examStartDate(semester), -14);
   const timetable = timetableOfSemester(semester);

@@ -5,6 +5,7 @@ import { MARK_TABLE_HEADINGS, MarkLine, branchNameOf, isBlankAbsentee, linesAfte
 import { onceConfirm } from '../../utils/confirm';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
+import { choiceOption } from '../../utils/choice';
 
 /** One row of the screen's sheet, as text by heading (ESE Mark split from its moderation "+N"). */
 export type MarkRow = Record<(typeof MARK_TABLE_HEADINGS)[number], string> & { moderation: string };
@@ -65,7 +66,7 @@ export class MarkEntryPage extends BasePage {
   }
 
   tick(name: string): Locator {
-    return this.region.getByRole('checkbox', { name, exact: true });
+    return choiceOption(this.region, name);
   }
 
   private async choose(box: Locator): Promise<void> {

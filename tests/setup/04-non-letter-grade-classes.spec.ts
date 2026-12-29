@@ -24,7 +24,7 @@ test.describe(`Non-Letter Grade Classes (SU-04), batch ${BATCH_YEAR}`, () => {
     expect(shown).toEqual(NON_LETTER_GRADES.map((c) => c.code));
   });
 
-  test('PASS and RE-APPEAR cannot both be ticked', async ({ nonLetterGradesPage: grades }) => {
+  test('PASS and RE-APPEAR cannot both be chosen', async ({ nonLetterGradesPage: grades }) => {
     await grades.open();
     await grades.startNew();
     await grades.pass.check();
@@ -36,6 +36,48 @@ test.describe(`Non-Letter Grade Classes (SU-04), batch ${BATCH_YEAR}`, () => {
     await expect(grades.reappear).not.toBeChecked();
     await grades.cancelButton.click();
     await expect(grades.pass).not.toBeChecked();
+  });
+
+  test('a class is a pass, a re-appear or neither: a new one starts as Neither, and each choice replaces the one before', async ({ nonLetterGradesPage: grades }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'SU-04-R2' });
+    await grades.open();
+    await grades.startNew();
+    // eslint-disable-next-line playwright/no-skipped-test -- depends on the app version, not a disabled test
+    test.skip(!(await grades.hasNeither()), 'this version of the app has no "Neither" choice yet (added by the devs on 2026-12-28)');
+
+    const choices = [grades.pass, grades.reappear, grades.neither];
+    const expectOnly = async (chosen: (typeof choices)[number]): Promise<void> => {
+      for (const choice of choices) await expect(choice).toBeChecked({ checked: choice === chosen });
+    };
+    await expectOnly(grades.neither);
+    for (const choice of [grades.pass, grades.neither, grades.reappear, grades.neither]) {
+      await choice.check();
+      await expectOnly(choice);
+    }
+    await grades.pass.check();
+    await grades.cancelButton.click();
+    await expectOnly(grades.neither);
+  });
+
+  test('a pass changed to Neither is saved as a FAIL, and can be made a pass again', async ({ nonLetterGradesPage: grades }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'SU-04-R2' });
+    try {
+      await grades.removeIfPresent(temporary.code);
+      await grades.open();
+      await grades.startNew();
+      await grades.fillForm(temporary);
+      await grades.save();
+      for (const result of ['FAIL', 'PASS'] as const) {
+        await grades.setResult(result);
+        await grades.save();
+        await grades.open();
+        await grades.expectRow({ ...temporary, result });
+        await grades.select(temporary.code);
+        await grades.expectForm({ ...temporary, result });
+      }
+    } finally {
+      await grades.removeIfPresent(temporary.code);
+    }
   });
 
   test('a class without a code, or without a description, is refused', async ({ nonLetterGradesPage: grades }) => {

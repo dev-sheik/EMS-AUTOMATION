@@ -5,8 +5,11 @@ import { cycleOptionLabel } from '../../test-data/exam-preparation/exam-applicat
 import { StaffData } from '../../test-data/setup/staff.data';
 import { EXTERNAL_MARKS_TEXT, TheorySheet, VALUATION_SESSION, scriptMarks, theorySheets } from '../../test-data/results/external-marks.data';
 import { onceConfirm } from '../../utils/confirm';
+import { chooseStaff } from '../../utils/staffPicker';
 import { BasePage } from '../BasePage';
+import { readRows } from '../../utils/table';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
+import { choiceOption } from '../../utils/choice';
 
 /**
  * Theory Mark Entry by dummy number (RS-05), as at the valuation camp: choose the exam cycle and Q.P. code, a range of
@@ -115,28 +118,62 @@ export class TheoryMarkEntryPage extends BasePage {
 
   /** Picks a member of staff in one of the type-to-search pickers (by staff code, which only they match). */
   async pickStaff(picker: Locator, staff: StaffData): Promise<void> {
-    await picker.click();
-    await picker.fill(staff.code);
-    await this.page.getByRole('option', { name: new RegExp(`^${staff.name.replace(/\./g, '\\.')}`) }).first().click();
-    await expect(picker).toHaveValue(new RegExp(`^${staff.name.replace(/\./g, '\\.')}`));
+    await chooseStaff(this.page, picker, staff);
   }
 
-  /** Types every script's marks, fills the valuation details, and uploads (accepting the warning). */
-  async enterAndUpload(sheet: TheorySheet): Promise<void> {
-    for (const s of sheet.scripts) {
-      const dummyNo = s.dummyNo as number;
-      if (s.valMark === 'AB') {
-        await this.statusSelect(dummyNo).selectOption('ABSENT');
-        continue;
-      }
-      for (const { label, mark } of scriptMarks(s.valMark)) await this.cell(dummyNo, label).fill(String(mark));
-      await expect(this.totalCell(dummyNo), `total of script ${dummyNo}`).toHaveText(String(s.valMark));
+  /** Types one script's marks box by box, as an examiner does. */
+  private async typeScript(dummyNo: number, valMark: number | 'AB'): Promise<void> {
+    if (valMark === 'AB') {
+      await this.statusSelect(dummyNo).selectOption('ABSENT');
+      return;
     }
+    for (const { label, mark } of scriptMarks(valMark)) await this.cell(dummyNo, label).fill(String(mark));
+    await expect(this.totalCell(dummyNo), `total of script ${dummyNo}`).toHaveText(String(valMark));
+  }
+
+  /**
+   * Enters many scripts' marks at once: each box is given its mark the way typing does (an input event), one after the
+   * other, so a bundle of 30 takes seconds. The totals are then checked together.
+   */
+  private async enterScripts(scripts: TheorySheet['scripts']): Promise<void> {
+    const cells = scripts.flatMap((s) =>
+      s.valMark === 'AB' ? [] : scriptMarks(s.valMark).map(({ label, mark }) => ({ box: `Dummy number ${s.dummyNo}, question ${label}`, mark: String(mark) })),
+    );
+    await this.region.evaluate(async (region, entries) => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      for (const { box, mark } of entries) {
+        const input = region.querySelector<HTMLInputElement>(`input[aria-label="${box}"]`);
+        if (!input || input.disabled) throw new Error(`no open box "${box}"`);
+        setValue.call(input, mark);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        // Lets the screen take the mark over before the next one.
+        await new Promise((taken) => setTimeout(taken, 0));
+      }
+    }, cells);
+    for (const s of scripts.filter((x) => x.valMark === 'AB')) await this.statusSelect(s.dummyNo as number).selectOption('ABSENT');
+  }
+
+  /** Every script of the bundle shows its total (the VAL mark), read in one go. */
+  private async expectTotals(sheet: TheorySheet): Promise<void> {
+    await expect
+      .poll(async () => {
+        const totals = new Map((await readRows(this.region.locator('tbody > tr'))).map((r) => [r.cells[1], r.cells.at(-1)]));
+        return sheet.scripts.map((s) => `${s.dummyNo}: ${totals.get(String(s.dummyNo)) ?? 'not on the sheet'}`);
+      }, { message: `${sheet.qpCode} ${sheet.from}–${sheet.to}` })
+      .toEqual(sheet.scripts.map((s) => `${s.dummyNo}: ${s.valMark}`));
+  }
+
+  /** Enters every script's marks, fills the valuation details, and uploads (accepting the warning). */
+  async enterAndUpload(sheet: TheorySheet): Promise<void> {
+    const [first, ...rest] = sheet.scripts;
+    await this.typeScript(first!.dummyNo as number, first!.valMark);
+    await this.enterScripts(rest);
+    await this.expectTotals(sheet);
     await this.pickStaff(this.page.locator('#tm-examiner'), sheet.examiner);
     await this.pickStaff(this.page.locator('#tm-chief'), sheet.chief);
     await this.pickStaff(this.page.locator('#tm-entered'), sheet.enteredBy);
     await this.dateBox.fill(sheet.valuationDate);
-    const session = this.region.getByRole('checkbox', { name: VALUATION_SESSION, exact: true });
+    const session = choiceOption(this.region, VALUATION_SESSION);
     if (!(await session.isChecked())) await session.check();
 
     onceConfirm(this.page, (d) => {
@@ -152,9 +189,7 @@ export class TheoryMarkEntryPage extends BasePage {
 
   /** The sheet on screen holds exactly the plan's totals, and is locked. */
   async expectSheet(sheet: TheorySheet): Promise<void> {
-    for (const s of sheet.scripts) {
-      await expect(this.totalCell(s.dummyNo as number), `${sheet.qpCode} script ${s.dummyNo}`).toHaveText(String(s.valMark));
-    }
+    await this.expectTotals(sheet);
     expect(await this.isLocked(), `${sheet.qpCode} ${sheet.from}–${sheet.to} must be uploaded and locked`).toBe(true);
   }
 
@@ -189,27 +224,45 @@ export class TheoryMarkEntryPage extends BasePage {
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */
 
   /**
-   * One sheet: when it is already uploaded, its totals are only checked (a different mark fails: it is never
-   * overwritten); otherwise every script is entered, the sheet uploaded, and checked again after a fresh visit.
+   * The bundles of one paper: an uploaded one is only checked (a different mark fails: it is never overwritten); every
+   * other one is entered and uploaded, and then checked again after a fresh visit to the paper.
    */
-  async ensureSheet(cycle: ExamCycleData, sheet: TheorySheet): Promise<EnsureResult> {
-    await this.open();
-    await this.chooseCycle(cycle);
-    await this.qpSelect.selectOption({ value: sheet.qpCode });
-    const uploaded = (await this.sheetChip(sheet).count()) > 0 && /· uploaded ·/.test((await this.sheetChip(sheet).textContent()) ?? '');
-    await this.loadSheet(cycle, sheet);
-    if (uploaded) {
-      await this.expectSheet(sheet);
-      return 'verified';
+  private async ensurePaper(cycle: ExamCycleData, bundles: readonly TheorySheet[]): Promise<EnsureResult[]> {
+    const { qpCode } = bundles[0]!;
+    const visit = async () => {
+      await this.open();
+      await this.chooseCycle(cycle);
+      await this.qpSelect.selectOption({ value: qpCode });
+    };
+    await visit();
+    const uploaded: boolean[] = [];
+    for (const sheet of bundles) uploaded.push((await this.sheetChip(sheet).count()) > 0 && /· uploaded ·/.test((await this.sheetChip(sheet).textContent()) ?? ''));
+    const results: EnsureResult[] = [];
+    for (const [i, sheet] of bundles.entries()) {
+      await this.loadSheet(cycle, sheet);
+      if (uploaded[i]) {
+        await this.expectSheet(sheet);
+        results.push('verified');
+        continue;
+      }
+      // A cycle published before these screens existed (app main 5d09268) had its marks uploaded on the old Mark Entry
+      // sheet: there is no theory sheet to enter or check, and Final Mark Review checks those marks instead.
+      if (await this.isPublished()) {
+        results.push('verified');
+        continue;
+      }
+      await this.enterAndUpload(sheet);
+      results.push('created');
     }
-    // A cycle published before these screens existed (app main 5d09268) had its marks uploaded on the old Mark Entry
-    // sheet: there is no theory sheet to enter or check, and Final Mark Review checks those marks instead.
-    if (await this.isPublished()) return 'verified';
-    await this.enterAndUpload(sheet);
-    await this.open();
-    await this.loadSheet(cycle, sheet);
-    await this.expectSheet(sheet);
-    return 'created';
+    if (results.includes('created')) {
+      await visit();
+      for (const [i, sheet] of bundles.entries()) {
+        if (results[i] !== 'created') continue;
+        await this.loadSheet(cycle, sheet);
+        await this.expectSheet(sheet);
+      }
+    }
+    return results;
   }
 
   /** Every written paper of a semester's cycle. */
@@ -220,7 +273,12 @@ export class TheoryMarkEntryPage extends BasePage {
   /** Every written paper of a cycle: a semester's own end-semester exam, or the supplementary one (pass its data). */
   async ensureCycle(attempt: AttemptCycle, cycle: ExamCycleData): Promise<Record<string, EnsureResult>> {
     const result: Record<string, EnsureResult> = {};
-    for (const sheet of theorySheets(attempt)) result[`${sheet.qpCode} ${sheet.from}–${sheet.to}`] = await this.ensureSheet(cycle, sheet);
+    const sheets = theorySheets(attempt);
+    for (const qpCode of new Set(sheets.map((s) => s.qpCode))) {
+      const bundles = sheets.filter((s) => s.qpCode === qpCode);
+      const ensured = await this.ensurePaper(cycle, bundles);
+      bundles.forEach((sheet, i) => (result[`${sheet.qpCode} ${sheet.from}–${sheet.to}`] = ensured[i]!));
+    }
     return result;
   }
 }

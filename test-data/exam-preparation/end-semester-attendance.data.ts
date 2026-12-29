@@ -1,3 +1,4 @@
+import { byNumber, remember } from '../remember';
 import { AttemptCycle, plannedOutcome } from '../results/marks-plan.data';
 import { StudentData, expectedRegisterNo } from '../setup/students.data';
 import { SubjectData } from '../setup/subjects.data';
@@ -44,7 +45,7 @@ export interface AttendancePaperPlan {
 export const isPlannedAbsent = (admissionNo: string, subjectCode: string, cycle: AttemptCycle): boolean =>
   plannedOutcome(admissionNo, subjectCode)?.attempts.find((a) => a.cycle === cycle)?.result === 'ABSENT';
 
-const byRegisterNo = (a: PaperStudent, b: PaperStudent) => a.registerNo.localeCompare(b.registerNo, undefined, { numeric: true });
+const byRegisterNo = (a: PaperStudent, b: PaperStudent) => byNumber(a.registerNo, b.registerNo);
 
 const sheet = (students: StudentData[], subject: SubjectData, cycle: AttemptCycle): PaperStudent[] =>
   students
@@ -63,7 +64,10 @@ export const writersOf = (e: TimetableEntry, cycle: AttemptCycle): StudentData[]
     .map((line) => line.student);
 
 /** Every paper of a cycle: the regular papers in exam order, then the papers written only as arrears, by Q.P. code. */
-export function attendancePapers(cycle: AttemptCycle): AttendancePaperPlan[] {
+export const attendancePapers = (cycle: AttemptCycle): AttendancePaperPlan[] => remember(papersOf, String(cycle), () => papersOfCycle(cycle));
+const papersOf = new Map<string, AttendancePaperPlan[]>();
+
+function papersOfCycle(cycle: AttemptCycle): AttendancePaperPlan[] {
   const byCode = new Map<string, TimetableEntry[]>();
   for (const e of typeof cycle === 'number' ? timetableOfSemester(cycle) : supplementaryTimetable()) byCode.set(e.qpCode, [...(byCode.get(e.qpCode) ?? []), e]);
   const papers = [...byCode.values()].map((entries) => ({ entry: entries.find((e) => !e.arrear) ?? (entries[0] as TimetableEntry), entries }));

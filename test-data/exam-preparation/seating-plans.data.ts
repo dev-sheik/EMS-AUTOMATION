@@ -1,3 +1,5 @@
+import { CLASS_SIZE } from '../../config';
+import { byNumber, remember } from '../remember';
 import { EXAM_HALLS, HallData, expectedSeatGrid, seatNumberAt } from '../setup/exam-halls.data';
 import { BATCH2022, BranchCode } from '../setup/programmes-branches.data';
 import { StudentData, expectedRegisterNo } from '../setup/students.data';
@@ -8,9 +10,10 @@ import { SessionCode, TimetableEntry, timetableOfSemester } from './exam-timetab
  * Seating Plans and Reports (EP-09): where every student sits in each session of a semester's end-semester exam.
  *
  * The app works the plan out on the screen from the halls chosen, the pattern and the paper order, and stores it on
- * Save. The plan of the data set is the same for every written session, so each run gives the same seats:
- *  - one hall, Hall A102 (horizontal, curved numbering, two damaged seats), which holds both departments of one year (10
- *    students) or, once four batches study at a time, of the two years that write on the same day (about 20);
+ * Save. The plan of the data set follows the same rules for every written session, so each run gives the same seats:
+ *  - as many halls as the session needs, in the order of the hall list, starting with Hall A102 (horizontal, curved
+ *    numbering, two damaged seats): fourteen when two years of 200 students write, one for a few arrears. With only the named
+ *    students (CLASS_SIZE 0) Hall A102 alone holds everyone;
  *  - pattern "A,B → A,B": the first paper (CSE, its Q.P. code sorts first) on the first seat of every bench, the second
  *    paper on the second, so no two neighbours write the same paper; when one runs out the next paper takes its place;
  *  - seed None (each paper's students in register number order) and halls filled as selected.
@@ -36,6 +39,26 @@ export interface SeatingPlanSettings {
 }
 
 export const SEATING_PLAN: SeatingPlanSettings = { pattern: 'AB_AB', arrangement: 'NONE', hallOrder: 'AS_SELECTED', halls: ['Hall A102'] };
+
+/**
+ * The halls a session may take, in order. Hall B201 is left out: its numbering turns back at the foot of a column beside a
+ * damaged seat, which would put two students of one paper side by side (EP-09-R3).
+ */
+const HALLS_IN_ORDER: readonly string[] = [...SEATING_PLAN.halls, ...EXAM_HALLS.map((h) => h.name).filter((n) => n !== 'Hall B201' && !SEATING_PLAN.halls.includes(n))];
+
+/** The plan of a session: the same settings every time, with the fewest halls (in order) that seat everyone. */
+export function planOf(session: ExamSessionData): SeatingPlanSettings {
+  if (CLASS_SIZE === 0) return SEATING_PLAN;
+  const halls = remember(hallsOfSession, `${session.date} ${session.session}`, () => {
+    const students = sessionStudents(session);
+    const order = session.papers.map((p) => p.qpCode);
+    const enough = HALLS_IN_ORDER.findIndex((_, i) => expectedSeating(students, { ...SEATING_PLAN, halls: HALLS_IN_ORDER.slice(0, i + 1) }, order).unseated.length === 0);
+    if (enough < 0) throw new Error(`The halls of the data set cannot seat the ${students.length} students of ${session.date} ${session.session}`);
+    return HALLS_IN_ORDER.slice(0, enough + 1);
+  });
+  return { ...SEATING_PLAN, halls };
+}
+const hallsOfSession = new Map<string, string[]>();
 
 /**
  * A throw-away hall far too small for any session (EP-09-R5): 2 x 2 seats, numbered down the columns (1, 2 | 3, 4),
@@ -95,11 +118,14 @@ export interface ExamSessionData {
   written: boolean;
 }
 
-const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+const natural = byNumber;
 const branchName = (branch: BranchCode) => BATCH2022.branches[branch === 'CSE' ? 0 : 1].name;
 
 /** Every dated session of an exam's timetable, in date order. A question paper two batches share is one paper here. */
-export function examSessions(exam: number): ExamSessionData[] {
+export const examSessions = (exam: number): ExamSessionData[] => remember(sessionsOf, String(exam), () => sessionsIn(exam));
+const sessionsOf = new Map<string, ExamSessionData[]>();
+
+function sessionsIn(exam: number): ExamSessionData[] {
   const bySlot = new Map<string, ExamSessionData>();
   for (const entry of timetableOfSemester(exam)) {
     // Labs, projects and viva are not dated on the exam timetable (app main 5d09268; EP-13-R4) and are held in the
@@ -262,7 +288,7 @@ export function expectedSeating(
 
 /** The plan of the data set for a session (every student of the session, papers in the screen's order). */
 export const expectedSessionSeating = (session: ExamSessionData): ExpectedSeating =>
-  expectedSeating(sessionStudents(session), SEATING_PLAN, session.papers.map((p) => p.qpCode));
+  expectedSeating(sessionStudents(session), planOf(session), session.papers.map((p) => p.qpCode));
 
 /** What a seated cell of the galley says when hovered: "Seat 3: Arun Prasad (731222104001) · QPCS1001". */
 export const seatTitle = (seat: ExpectedSeat): string =>

@@ -119,7 +119,7 @@ export class SubjectsPage extends BasePage {
     return this.page.getByRole('button', { name: code, exact: true });
   }
 
-  private group(name: string): Locator {
+  group(name: string): Locator {
     return this.page.getByRole('group', { name, exact: true });
   }
 

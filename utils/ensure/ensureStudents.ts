@@ -3,6 +3,8 @@ import { EnsureResult } from '../../pages/setup/ProgrammesBranchesPage';
 import { InstitutionSettingsPage } from '../../pages/setup/InstitutionSettingsPage';
 import { StudentsPage } from '../../pages/setup/StudentsPage';
 import { BATCH_YEAR } from '../../config';
+import { examOfSemester } from '../../test-data';
+import { expectNotTooLate } from '../flow/resultsPublished';
 import { ensureProgrammes } from './ensureProgrammes';
 import { once } from './once';
 
@@ -15,6 +17,7 @@ export async function ensureStudents(page: Page, batch: number = BATCH_YEAR): Pr
   return once(`ensureStudents:${batch}`, async () => {
     await ensureProgrammes(page, batch);
     await new InstitutionSettingsPage(page).ensureInstitutionCode();
-    return new StudentsPage(page).ensureAll(batch);
+    const tooLate = () => expectNotTooLate(page, examOfSemester(batch, 1), `the full class of batch ${batch} (EMS_CLASS_SIZE=0 keeps a database that has only the named students)`);
+    return new StudentsPage(page).ensureAll(batch, tooLate);
   });
 }

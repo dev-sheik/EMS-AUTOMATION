@@ -2,6 +2,7 @@ import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEARS } from '../../config';
 import { BATCH2022 } from '../../test-data';
 import { onceConfirm } from '../../utils/confirm';
+import { readOnlyField } from '../../utils/readOnlyField';
 import { ensureProgrammes } from '../../utils/ensure/ensureProgrammes';
 import { waitingForBatch } from '../../utils/flow/batchSemester';
 
@@ -89,6 +90,37 @@ test.describe(`Programmes & Branches (SU-01), batch ${year}`, () => {
     await programmesPage.open();
     await programmesPage.selectBatch(year);
     await expect(programmesPage.page.getByRole('button', { name: /Level without a code/ })).toHaveCount(0);
+  });
+
+  test('a read-only name too long for its field runs through it, stops under the mouse, and is always there in full', async ({ programmesPage, page }) => {
+    await programmesPage.ensureAll();
+    await programmesPage.open();
+    await programmesPage.selectBatch(year);
+    await programmesPage.branchButton(cse.name).click();
+    const branch = readOnlyField(page, 'p-branch');
+    await expect(branch.input).toHaveValue(cse.name);
+    await expect(branch.input).not.toBeEditable();
+    // eslint-disable-next-line playwright/no-skipped-test -- depends on the app version, not a disabled test
+    test.skip((await branch.box.count()) === 0, 'this version of the app has no running text yet (added by the devs on 2026-12-28)');
+
+    // The Branch field repeats the full name as it is typed; nothing here is saved.
+    await programmesPage.fullName.fill('CSE');
+    await expect(branch.input).toHaveValue('CSE');
+    await expect(branch.running).toHaveCount(0);
+
+    const long = `${cse.name} `.repeat(4).trim();
+    await programmesPage.fullName.fill(long);
+    await expect(branch.input).toHaveValue(long);
+    await expect(branch.box).toHaveAttribute('title', long);
+    await expect(branch.running).toHaveCSS('animation-play-state', 'running');
+    await branch.box.hover();
+    await expect(branch.running).toHaveCSS('animation-play-state', 'paused');
+    await programmesPage.fullName.hover();
+    await expect(branch.running).toHaveCSS('animation-play-state', 'running');
+
+    await programmesPage.cancelButton.click();
+    await expect(programmesPage.fullName).toHaveValue(cse.name);
+    await expect(branch.input).toHaveValue(cse.name);
   });
 
   test('a branch code already used under the same category is refused', async ({ programmesPage }) => {

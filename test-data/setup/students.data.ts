@@ -1,7 +1,9 @@
-import { BATCH_YEAR, BATCH_YEARS } from '../../config';
+import { BATCH_YEAR, BATCH_YEARS, CLASS_SIZE } from '../../config';
 import { PROGRAMME_SEMESTERS, batchSemester, examOfSemester, hasBatch } from './batches.data';
+import { PersonalDetails, classmate, personalDetails } from './class-list.data';
 import { BRANCH_CODE, BranchCode } from './programmes-branches.data';
 import { INSTITUTION_CODE } from './institution.data';
+import { byText, remember } from '../remember';
 
 export interface StudentData {
   branch: BranchCode;
@@ -22,6 +24,10 @@ export interface StudentData {
   email: string;
   /** The semester a lateral entry student joined in (3, the second year); everyone else starts in semester 1. */
   lateralFrom?: number;
+  /** Address, blood group and the like. Only full classes have them: the ten named students alone were entered without. */
+  details?: PersonalDetails;
+  /** One of the students the class is filled up with (see class-list.data): nothing special happens to them. */
+  classmate?: true;
 }
 
 /** The last two digits of a batch year, e.g. "22": admission and register numbers carry them. */
@@ -29,6 +35,11 @@ const yearDigits = (batch: number): string => String(batch).slice(-2);
 
 /** A student's admission number from branch, serial and batch, e.g. ('CSE', 3) -> "22CSE003", ('CSE', 3, 2023) -> "23CSE003". */
 export const admissionNoOf = (branch: BranchCode, n: number, batch: number = BATCH_YEAR): string => `${yearDigits(batch)}${branch}${String(n).padStart(3, '0')}`;
+
+/** A section holds 50 students: a class of 100 has sections A and B, by roll number (someone who joins later is in the last). */
+const SECTION_SIZE = 50;
+const LAST_SECTION = Math.max(1, Math.ceil(CLASS_SIZE / SECTION_SIZE));
+const sectionOf = (n: number): string => 'ABCD'.charAt(Math.min(LAST_SECTION, Math.ceil(n / SECTION_SIZE)) - 1);
 
 const studentOfBatch =
   (batch: number) =>
@@ -42,12 +53,26 @@ const studentOfBatch =
     dateOfBirth,
     admissionDate: `${batch}-08-01`,
     rollNo: String(n).padStart(3, '0'),
-    section: 'A',
+    section: sectionOf(n),
     guardianName,
     guardianRelation: 'Father',
     phone: `984${batch - BATCH_YEAR}0${branch === 'CSE' ? '1' : '2'}${String(n).padStart(4, '0')}`,
     email: `${name.toLowerCase().replace(/ /g, '.')}@example.com`,
+    ...(CLASS_SIZE > 0 ? { details: personalDetails(batch, branch, n) } : {}),
   });
+
+/** The serial number a department's named students of a year end at. */
+const NAMED: Record<BranchCode, number> = { CSE: 6, ECE: 4 };
+
+/** The students a batch's class is filled up with, from the serial after the named ones to CLASS_SIZE. */
+const classmatesOf = (batch: number): StudentData[] =>
+  (['CSE', 'ECE'] as const).flatMap((branch) =>
+    Array.from({ length: Math.max(0, CLASS_SIZE - NAMED[branch]) }, (_, i): StudentData => {
+      const n = NAMED[branch] + 1 + i;
+      const c = classmate(batch, branch, n);
+      return { ...studentOfBatch(batch)(branch, n, c.name, c.initial, c.gender, c.dateOfBirth, c.guardianName), guardianRelation: c.guardianRelation, classmate: true };
+    }),
+  );
 
 const s22 = studentOfBatch(2022);
 const s23 = studentOfBatch(2023);
@@ -55,8 +80,8 @@ const s24 = studentOfBatch(2024);
 const s25 = studentOfBatch(2025);
 
 /**
- * Batch 2022's students: the data set of the module specs. Entered out of alphabetical order on purpose (in every batch),
- * so numbering by name is a real check.
+ * Batch 2022's students: the data set of the module specs. First the ones with a story of their own, then the rest of the
+ * class. Entered out of alphabetical order on purpose (in every batch), so numbering by name is a real check.
  */
 export const STUDENTS: readonly StudentData[] = [
   s22('CSE', 1, 'Karthik Raja', 'S', 'Male', '2004-03-14', 'Sundaram'),
@@ -69,6 +94,7 @@ export const STUDENTS: readonly StudentData[] = [
   s22('ECE', 2, 'Priya Dharshini', 'A', 'Female', '2004-06-25', 'Arumugam'),
   s22('ECE', 3, 'Naveen Kumar', 'T', 'Male', '2004-12-05', 'Thangaraj'),
   s22('ECE', 4, 'Gayathri Devi', 'L', 'Female', '2004-08-19', 'Loganathan'),
+  ...classmatesOf(2022),
 ];
 
 /** The students of the batches that join after batch 2022, one class of the same size each year. */
@@ -105,7 +131,11 @@ const JUNIORS: readonly StudentData[] = [
   s25('ECE', 2, 'Harini Priya', 'E', 'Female', '2007-05-29', 'Ezhil'),
   s25('ECE', 3, 'Sanjay Vel', 'B', 'Male', '2007-11-11', 'Baskar'),
   s25('ECE', 4, 'Preethi Lakshmi', 'N', 'Female', '2007-09-07', 'Nagaraj'),
+  ...[2023, 2024, 2025].flatMap(classmatesOf),
 ];
+
+/** The serial number of batch 2022's lateral entry student: the next one after the class admitted to the first year. */
+export const LATERAL_SERIAL = Math.max(NAMED.CSE, CLASS_SIZE) + 1;
 
 /**
  * Lateral entry: a diploma holder admitted straight to the second year. He joins in the year batch 2023 is admitted, but
@@ -113,7 +143,7 @@ const JUNIORS: readonly StudentData[] = [
  * second batch is.
  */
 export const LATERAL_STUDENTS: readonly StudentData[] = hasBatch(BATCH_YEAR + 1)
-  ? [{ ...s22('CSE', 7, 'Vasanth Kumar', 'H', 'Male', '2004-04-27', 'Hariharan'), admissionDate: `${BATCH_YEAR + 1}-08-01`, lateralFrom: 3 }]
+  ? [{ ...s22('CSE', LATERAL_SERIAL, 'Vasanth Kumar', 'H', 'Male', '2004-04-27', 'Hariharan'), admissionDate: `${BATCH_YEAR + 1}-08-01`, lateralFrom: 3 }]
   : [];
 
 /** A student who stops for a year after finishing a semester and comes back with the junior batch. */
@@ -138,11 +168,19 @@ export const BREAKS: readonly BreakData[] = hasBatch(BATCH_YEAR + 2)
 /** Everyone in the data set: every batch in it (EMS_BATCHES), and the lateral entry students. */
 export const ALL_STUDENTS: readonly StudentData[] = [...STUDENTS, ...JUNIORS.filter((s) => BATCH_YEARS.includes(s.batch)), ...LATERAL_STUDENTS];
 
+const byAdmissionNo = new Map(ALL_STUDENTS.map((s) => [s.admissionNo, s]));
 export const studentByAdmissionNo = (admissionNo: string): StudentData => {
-  const found = ALL_STUDENTS.find((s) => s.admissionNo === admissionNo);
+  const found = byAdmissionNo.get(admissionNo);
   if (!found) throw new Error(`No student ${admissionNo} in the data set`);
   return found;
 };
+
+/**
+ * The students whose own pages are opened (their form, application, marks, grade sheet): everyone with a story of their own,
+ * and of each full class every 25th student, as someone checking the work would take samples. The lists, sheets and rolls
+ * are always checked for the whole class.
+ */
+export const isSampled = (s: StudentData): boolean => s.classmate !== true || Number(s.rollNo) % 25 === 0;
 
 /** The students a batch's branch admitted to its first year (batch 2022 unless another is given). */
 export const studentsOf = (branch: BranchCode, batch: number = BATCH_YEAR): StudentData[] =>
@@ -153,13 +191,16 @@ export const studentsOf = (branch: BranchCode, batch: number = BATCH_YEAR): Stud
  * without a student on a break, and with one who rejoined from the batch above.
  */
 export function classOf(branch: BranchCode, batch: number, semester: number): StudentData[] {
-  const left = new Set(BREAKS.filter((b) => semester >= b.breakFrom).map((b) => b.student.admissionNo));
-  return [
-    ...studentsOf(branch, batch).filter((s) => !left.has(s.admissionNo)),
-    ...LATERAL_STUDENTS.filter((s) => s.branch === branch && s.batch === batch && semester >= (s.lateralFrom as number)),
-    ...BREAKS.filter((b) => b.student.branch === branch && b.toBatch === batch && semester >= b.rejoinSemester).map((b) => b.student),
-  ];
+  return remember(classes, `${branch} ${batch} ${semester}`, () => {
+    const left = new Set(BREAKS.filter((b) => semester >= b.breakFrom).map((b) => b.student.admissionNo));
+    return [
+      ...studentsOf(branch, batch).filter((s) => !left.has(s.admissionNo)),
+      ...LATERAL_STUDENTS.filter((s) => s.branch === branch && s.batch === batch && semester >= (s.lateralFrom as number)),
+      ...BREAKS.filter((b) => b.student.branch === branch && b.toBatch === batch && semester >= b.rejoinSemester).map((b) => b.student),
+    ];
+  });
 }
+const classes = new Map<string, StudentData[]>();
 
 /**
  * The most students a batch's class has from a semester on. Some screens count a past exam's class from the students as
@@ -195,8 +236,11 @@ export const FIRST_LATERAL_SERIAL = 301;
  */
 export function expectedRegisterNo(s: StudentData): string {
   const lateral = s.lateralFrom !== undefined;
-  const numberedWith = lateral ? LATERAL_STUDENTS.filter((x) => x.branch === s.branch && x.batch === s.batch) : studentsOf(s.branch, s.batch);
-  const ordered = [...numberedWith].sort((a, b) => a.name.localeCompare(b.name) || a.admissionNo.localeCompare(b.admissionNo));
-  const serial = (lateral ? FIRST_LATERAL_SERIAL : 1) + ordered.findIndex((x) => x.admissionNo === s.admissionNo);
+  const ordered = remember(numberingOrders, `${s.branch} ${s.batch} ${lateral}`, () => {
+    const numberedWith = lateral ? LATERAL_STUDENTS.filter((x) => x.branch === s.branch && x.batch === s.batch) : studentsOf(s.branch, s.batch);
+    return numberedWith.sort((a, b) => byText(a.name, b.name) || byText(a.admissionNo, b.admissionNo)).map((x) => x.admissionNo);
+  });
+  const serial = (lateral ? FIRST_LATERAL_SERIAL : 1) + ordered.indexOf(s.admissionNo);
   return `${INSTITUTION_CODE}${yearDigits(s.batch)}${BRANCH_CODE[s.branch]}${String(serial).padStart(3, '0')}`;
 }
+const numberingOrders = new Map<string, string[]>();

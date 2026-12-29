@@ -1,9 +1,11 @@
 import path from 'path';
+import type { Locator } from '@playwright/test';
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEARS } from '../../config';
 import type { BranchCode } from '../../test-data';
 import type { SubjectsPage } from '../../pages/setup/SubjectsPage';
 import { BATCH2022, subjectByCode, subjectsOf } from '../../test-data';
+import { onceConfirm } from '../../utils/confirm';
 import { readAllCellText, writeSubjectImport } from '../../utils/excel';
 import { ensureProgrammes } from '../../utils/ensure/ensureProgrammes';
 import { ensureSubjects } from '../../utils/ensure/ensureSubjects';
@@ -137,6 +139,50 @@ test.describe(`Subjects (SU-02), batch ${year}`, () => {
     await subjectsPage.fillForm({ ...cloud, name: 'Duplicate of Cloud Computing' });
     await subjectsPage.saveButton.click();
     await subjectsPage.expectRefusal('That subject code is already used for this academic year and branch.');
+  });
+
+  test('the code of a saved subject is locked until Change code is confirmed; Cancel locks it again', async ({ subjectsPage, page }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'SU-02-R8' });
+    await ensureDataSet(subjectsPage);
+    await subjectsPage.open();
+    await subjectsPage.show('CSE');
+    await subjectsPage.subjectButton(cloud.code).click();
+    await expect(subjectsPage.code).toHaveValue(cloud.code);
+    await expect(subjectsPage.code).not.toBeEditable();
+
+    const changeCode = page.getByRole('button', { name: 'Change code', exact: true });
+    const kept = onceConfirm(page, (dialog) => {
+      expect(dialog.message()).toContain(`Change the subject code "${cloud.code}"?`);
+      return dialog.dismiss();
+    });
+    await changeCode.click();
+    await kept;
+    await expect(subjectsPage.code).not.toBeEditable();
+
+    const unlocked = onceConfirm(page, (dialog) => dialog.accept());
+    await changeCode.click();
+    await unlocked;
+    await expect(subjectsPage.code).toBeEditable();
+    await subjectsPage.code.fill('CS7999');
+    await subjectsPage.cancelButton.click();
+    await expect(subjectsPage.code).toHaveValue(cloud.code);
+    await expect(subjectsPage.code).not.toBeEditable();
+    await expect(subjectsPage.subjectButton('CS7999')).toHaveCount(0);
+  });
+
+  test('a subject has exactly one type and one category: choosing another replaces the one before', async ({ subjectsPage }) => {
+    await ensureDataSet(subjectsPage);
+    await subjectsPage.open();
+    await subjectsPage.show('CSE');
+    await subjectsPage.newSubjectButton.click();
+    for (const [legend, first, second] of [['Subject type', 'Common', 'Optional'], ['Category', 'Theory', 'Practical']] as const) {
+      const option = (label: string): Locator => subjectsPage.group(legend).getByLabel(label, { exact: true });
+      await expect(option(first), `a new subject starts as ${first}`).toBeChecked();
+      await option(second).check();
+      await expect(option(first)).not.toBeChecked();
+      await option(first).check();
+      await expect(option(second)).not.toBeChecked();
+    }
   });
 
   test('a subject can be cloned and the copy deleted, leaving the data as it was', async ({ subjectsPage }) => {

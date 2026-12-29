@@ -68,9 +68,10 @@ test.describe('Theory Mark Entry by dummy number (RS-05)', () => {
       const tm = new TheoryMarkEntryPage(sharedPage);
       await tm.open();
       await tm.chooseCycle(cycleOfSemester(SEMESTER));
-      for (const sheet of theorySheets(SEMESTER)) {
-        await expect(tm.qpOption(sheet.qpCode), sheet.qpCode).toContainText(`(${sheet.scripts.length} scripts)`);
-      }
+      // A full class is entered in bundles; the list counts the scripts of the whole paper.
+      const scripts = new Map<string, number>();
+      for (const sheet of theorySheets(SEMESTER)) scripts.set(sheet.qpCode, (scripts.get(sheet.qpCode) ?? 0) + sheet.scripts.length);
+      for (const [qpCode, count] of scripts) await expect(tm.qpOption(qpCode), qpCode).toContainText(`(${count} scripts)`);
     });
 
     test('a published sheet shows the uploaded totals and can no longer be changed, saved, uploaded or unlocked', async ({ sharedPage }, testInfo) => {
@@ -90,9 +91,11 @@ test.describe('Theory Mark Entry by dummy number (RS-05)', () => {
   });
 
   test.describe(`an uploaded sheet that is not published (${supplementary.qpCode}, the supplementary exam)`, () => {
+    let ready = false;
+
     test.beforeAll(async ({ sharedPage }) => {
       const tm = new TheoryMarkEntryPage(sharedPage);
-      let ready = await offers(tm, cycleOptionLabel(SUPPLEMENTARY_CYCLE));
+      ready = await offers(tm, cycleOptionLabel(SUPPLEMENTARY_CYCLE));
       if (ready) {
         await tm.chooseCycle(SUPPLEMENTARY_CYCLE);
         ready = (await tm.qpOption(supplementary.qpCode).count()) > 0;
@@ -107,6 +110,7 @@ test.describe('Theory Mark Entry by dummy number (RS-05)', () => {
 
     // Whatever happens in the tests, the sheet is left uploaded with its own marks, as the full flow made it.
     test.afterAll(async ({ sharedPage }) => {
+      if (!ready) return;
       const tm = new TheoryMarkEntryPage(sharedPage);
       await tm.open();
       await tm.loadSheet(SUPPLEMENTARY_CYCLE, supplementary);

@@ -1,4 +1,5 @@
 import { BATCH_YEAR } from '../../config';
+import { byText, remember } from '../remember';
 import { batchSemester, isBatchInExam } from '../setup/batches.data';
 import { BATCH2022, BranchCode } from '../setup/programmes-branches.data';
 import { StudentData, classOf, expectedRegisterNo } from '../setup/students.data';
@@ -52,25 +53,28 @@ export const electives = (branch: BranchCode, semester: number): SubjectData[] =
  */
 export function expectedRoll(branch: BranchCode, exam: number, batch: number = BATCH_YEAR): RollLine[] {
   if (!isBatchInExam(batch, exam)) return [];
-  const semester = batchSemester(batch, exam);
-  const regular = regularSubjects(branch, semester);
-  const regularFee = regular.reduce((n, s) => n + s.examFee, 0);
-  return classOf(branch, batch, semester)
-    .sort((a, b) => a.section.localeCompare(b.section) || a.rollNo.localeCompare(b.rollNo) || a.admissionNo.localeCompare(b.admissionNo))
-    .map((student) => {
-      const arrears = arrearPapersOf(student.admissionNo, exam);
-      return {
-        student,
-        registerNo: expectedRegisterNo(student),
-        semester,
-        papers: regular.map((s) => s.code),
-        papersTicked: true,
-        arrears,
-        subjects: regular.length + arrears.length,
-        fee: regularFee + arrears.reduce((n, s) => n + s.arrearFee, 0) + APPLICATION_FEE,
-      };
-    });
+  return remember(rolls, `${branch} ${exam} ${batch}`, () => {
+    const semester = batchSemester(batch, exam);
+    const regular = regularSubjects(branch, semester);
+    const regularFee = regular.reduce((n, s) => n + s.examFee, 0);
+    return classOf(branch, batch, semester)
+      .sort((a, b) => byText(a.section, b.section) || byText(a.rollNo, b.rollNo) || byText(a.admissionNo, b.admissionNo))
+      .map((student) => {
+        const arrears = arrearPapersOf(student.admissionNo, exam);
+        return {
+          student,
+          registerNo: expectedRegisterNo(student),
+          semester,
+          papers: regular.map((s) => s.code),
+          papersTicked: true,
+          arrears,
+          subjects: regular.length + arrears.length,
+          fee: regularFee + arrears.reduce((n, s) => n + s.arrearFee, 0) + APPLICATION_FEE,
+        };
+      });
+  });
 }
+const rolls = new Map<string, RollLine[]>();
 
 /**
  * The arrears a student writes at an exam, from the marks plan: the app puts every paper failed (or missed) at the

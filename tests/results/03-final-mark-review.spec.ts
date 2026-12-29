@@ -2,6 +2,7 @@ import { test, expect } from '../../fixtures/auth.fixture';
 import { MarkEntryPage } from '../../pages/results/MarkEntryPage';
 import { SUPPLEMENTARY_CYCLE, cycleOfSemester } from '../../test-data';
 import { FINAL_REVIEW_TEXT, type MarkLine, markLinesOf, markSummary } from '../../test-data/results/mark-entry.data';
+import { hasSupplementaryCycle } from '../../utils/flow/batchSemester';
 
 /**
  * Final Mark Review (consolidated) (RS-04): the marks of a cycle for one batch and major, as on the mark sheet, for the
@@ -65,11 +66,10 @@ test.describe('Final Mark Review (consolidated) (RS-04)', () => {
     const lines = markLinesOf('CSE', 'SUPPLEMENTARY');
 
     test.beforeAll(async ({ sharedPage }) => {
-      const fmr = new MarkEntryPage(sharedPage);
-      await fmr.open();
-      const offered = (await fmr.yearSelect.locator('option', { hasText: String(SUPPLEMENTARY_CYCLE.year) }).count()) > 0;
+      // This screen offers the year already for semester 8's exam, so the cycle itself is looked up.
+      const held = await hasSupplementaryCycle(sharedPage);
       // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
-      test.skip(!offered || lines.length === 0, 'the supplementary exam has not been held yet (the full flow holds it after semester 8)');
+      test.skip(!held || lines.length === 0, 'the supplementary exam has not been held yet (the full flow holds it after semester 8)');
     });
 
     test('a supplementary candidate keeps the internal mark of the earlier attempt, so the result is complete and can be finalized', async ({ sharedPage }, testInfo) => {

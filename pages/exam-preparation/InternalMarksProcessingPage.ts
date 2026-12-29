@@ -12,6 +12,7 @@ import {
   semesterOptionLabel,
 } from '../../test-data/exam-preparation/internal-tests.data';
 import { BasePage } from '../BasePage';
+import { expectRows, readRows } from '../../utils/table';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
 import { BRANCH_NAME } from './InternalTestTimetablePage';
 
@@ -129,20 +130,31 @@ export class InternalMarksProcessingPage extends BasePage {
     return this.page.getByLabel(`${registerNo} ${code}`, { exact: true });
   }
 
+  /** Every mark box on screen by its label ("<register no> <code>"), read in one go. */
+  private async boxValues(): Promise<Map<string, string>> {
+    return new Map((await readRows(this.grid.locator('tbody > tr'))).flatMap((row) => row.boxes.map((b) => [b.label, b.value] as const)));
+  }
+
+  /** These boxes hold their marks; a difference lists each cell that does not. */
+  private async expectMarks(cells: readonly InternalMarkCell[]): Promise<void> {
+    await expect
+      .poll(async () => {
+        const values = await this.boxValues();
+        return cells.filter((c) => values.get(`${c.registerNo} ${c.subject.code}`) !== String(c.mark)).map((c) => `${c.registerNo} ${c.subject.code}: "${values.get(`${c.registerNo} ${c.subject.code}`) ?? 'no box'}", not ${c.mark}`);
+      })
+      .toEqual([]);
+  }
+
   /** The column headings (code over "max N"), the students in register-number order, and every mark. */
   async expectGrid(branch: BranchCode, semesterNo: number): Promise<void> {
     const columns = internalMarkColumns(branch, semesterNo);
     await expect(this.grid.getByRole('columnheader')).toHaveText(['S.No', 'Register No.', 'Name', ...columns.map((s) => `${s.code}max ${s.internalMax}`)]);
-    const rows = this.grid.getByRole('row').filter({ has: this.page.getByRole('cell') });
-    const students = internalMarkStudents(branch, semesterNo);
-    await expect(rows).toHaveCount(students.length);
-    for (const [i, s] of students.entries()) {
-      const cells = rows.nth(i).getByRole('cell');
-      await expect(cells.nth(0)).toHaveText(String(i + 1));
-      await expect(cells.nth(1)).toHaveText(s.registerNo);
-      await expect(cells.nth(2)).toHaveText(s.student.name);
-    }
-    for (const c of internalMarkCells(branch, semesterNo)) await expect(this.cellBox(c.registerNo, c.subject.code)).toHaveValue(String(c.mark));
+    await expectRows(
+      this.grid.locator('tbody > tr'),
+      (row) => row.cells.slice(0, 3),
+      internalMarkStudents(branch, semesterNo).map((s, i) => [String(i + 1), s.registerNo, s.student.name]),
+    );
+    await this.expectMarks(internalMarkCells(branch, semesterNo));
   }
 
   /* ---------- actions ---------- */
@@ -276,32 +288,49 @@ export class InternalMarksProcessingPage extends BasePage {
 
   /**
    * The internal marks of a batch's branch for an exam: every student's mark of every subject on the roll (arrears written in
-   * this cycle included) equals `internalMark()` of the marks plan. Empty cells are typed and saved; filled ones are
-   * only checked (a different mark fails: it is never overwritten).
+   * this cycle included) equals `internalMark()` of the marks plan. Empty cells are filled: a few are typed and saved, a
+   * class's worth goes in through the screen's Excel import, as a college would load them. Filled ones are only checked
+   * (a different mark fails: it is never overwritten). The whole grid is read at once.
    */
   async ensureBranch(semesterNo: number, branch: BranchCode, batch: number = BATCH2022.year): Promise<Record<string, EnsureResult>> {
     const cells: InternalMarkCell[] = internalMarkCells(branch, semesterNo, batch);
     const result: Record<string, EnsureResult> = {};
     await this.openGrid(semesterNo, branch, batch);
+    const values = await this.boxValues();
+    const empty: InternalMarkCell[] = [];
+    const wrong: string[] = [];
     for (const c of cells) {
       const key = `${c.student.admissionNo} ${c.subject.code}`;
-      const box = this.cellBox(c.registerNo, c.subject.code);
-      await expect(box, `${key} must be on the semester ${semesterNo} roll`).toBeVisible();
-      const value = await box.inputValue();
-      if (value === '') {
-        await box.fill(String(c.mark));
-        result[key] = 'created';
-      } else {
-        expect(value, `internal mark of ${key}`).toBe(String(c.mark));
-        result[key] = 'verified';
-      }
+      const value = values.get(`${c.registerNo} ${c.subject.code}`);
+      if (value === '') empty.push(c);
+      else if (value !== String(c.mark)) wrong.push(`${key}: ${value ?? 'not on the roll'}, not ${c.mark}`);
+      result[key] = value === '' ? 'created' : 'verified';
     }
-    if (Object.values(result).includes('created')) {
+    expect(wrong, `internal marks of ${branch} batch ${batch}, exam ${semesterNo}`).toEqual([]);
+    if (empty.length === 0) return result;
+
+    if (empty.length <= 20) {
+      for (const c of empty) await this.cellBox(c.registerNo, c.subject.code).fill(String(c.mark));
       await this.save();
-      await this.openGrid(semesterNo, branch, batch);
-      for (const c of cells) await expect(this.cellBox(c.registerNo, c.subject.code)).toHaveValue(String(c.mark));
+    } else {
+      await this.importMarks(`internal-marks-${semesterNo}-${batch}-${branch}.xlsx`, empty);
     }
+    await this.openGrid(semesterNo, branch, batch);
+    await this.expectMarks(cells);
     return result;
+  }
+
+  /** Loads marks through "Import Excel": one row per student, a blank wherever nothing is to be entered. */
+  private async importMarks(name: string, cells: readonly InternalMarkCell[]): Promise<void> {
+    const rows = new Map<string, { registerNo: string; marks: Record<string, number> }>();
+    for (const c of cells) {
+      const row = rows.get(c.registerNo) ?? rows.set(c.registerNo, { registerNo: c.registerNo, marks: {} }).get(c.registerNo)!;
+      row.marks[c.subject.code] = c.mark;
+    }
+    const codes = [...new Set(cells.map((c) => c.subject.code))];
+    const file = await InternalMarksProcessingPage.writeMarksFile(InternalMarksProcessingPage.generatedFile(name), codes, [...rows.values()]);
+    await this.importFile(file, false);
+    await expect(this.importResult).toContainText(INTERNAL_MARKS_TEXT.importSummary(rows.size, cells.length, 0, 0, true), { timeout: 70_000 });
   }
 
   /** The internal marks for an exam: one line per grid (a batch's branch), 'created' when any mark had to be typed. */

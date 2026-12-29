@@ -1,4 +1,5 @@
 import { BATCH_YEAR } from '../../config';
+import { byNumber, byText, remember } from '../remember';
 import { qpCodeOf } from '../exam-preparation/qp-codes.data';
 import { expectedRollOf } from '../exam-preparation/nominal-roll.data';
 import { EXAM_SETTINGS } from '../setup/exam-settings.data';
@@ -109,13 +110,14 @@ function lineOf(student: StudentData, batch: number, subject: SubjectData, attem
  * carries into the cycle (the app puts every pending arrear on the next cycle's roll by itself).
  */
 export function markLinesOf(branch: BranchCode, attempt: AttemptCycle, batch: number = BATCH_YEAR): MarkLine[] {
-  const roll = expectedRollOf(branch, attempt, batch);
-  const regular = roll.flatMap((l) => (l.papersTicked ? l.papers : []).map((code) => lineOf(l.student, batch, subjectByCode(code), attempt, 'REGULAR')));
-  const arrears = roll.flatMap((l) => l.arrears.map((subject) => lineOf(l.student, batch, subject, attempt, 'ARREAR')));
-  return [...regular, ...arrears].sort(
-    (a, b) => a.qpCode.localeCompare(b.qpCode) || a.subject.code.localeCompare(b.subject.code) || a.registerNo.localeCompare(b.registerNo, undefined, { numeric: true }),
-  );
+  return remember(sheets, `${branch} ${attempt} ${batch}`, () => {
+    const roll = expectedRollOf(branch, attempt, batch);
+    const regular = roll.flatMap((l) => (l.papersTicked ? l.papers : []).map((code) => lineOf(l.student, batch, subjectByCode(code), attempt, 'REGULAR')));
+    const arrears = roll.flatMap((l) => l.arrears.map((subject) => lineOf(l.student, batch, subject, attempt, 'ARREAR')));
+    return [...regular, ...arrears].sort((a, b) => byText(a.qpCode, b.qpCode) || byText(a.subject.code, b.subject.code) || byNumber(a.registerNo, b.registerNo));
+  });
 }
+const sheets = new Map<string, MarkLine[]>();
 
 /** Both branches' papers of a batch in a cycle. */
 export const markLinesOfCycle = (attempt: AttemptCycle, batch: number = BATCH_YEAR): MarkLine[] => (['CSE', 'ECE'] as const).flatMap((b) => markLinesOf(b, attempt, batch));

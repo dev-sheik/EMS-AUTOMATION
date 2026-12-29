@@ -3,6 +3,7 @@ import { HANDLING_YEAR, HandledSubjectData, STAFF, StaffData } from '../../test-
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
 import { onceConfirm } from '../../utils/confirm';
+import { choiceOption } from '../../utils/choice';
 
 const PREFERENCE_BOXES = [
   'Valuation UG', 'Valuation PG', 'Practical UG', 'Practical PG', 'Q.P. setting UG', 'Q.P. setting PG', 'Viva UG', 'Viva PG',
@@ -91,7 +92,7 @@ export class StaffPage extends BasePage {
   }
 
   async choose(legend: string, label: string): Promise<void> {
-    await this.choice(legend).getByRole('checkbox', { name: label, exact: true }).check();
+    await choiceOption(this.choice(legend), label).check();
   }
 
   preference(label: string): Locator {
@@ -171,7 +172,7 @@ export class StaffPage extends BasePage {
       ['Internal mark entry', s.internalMarkEntry], ['Attendance entry', s.attendanceEntry],
     ];
     for (const [legend, label] of choices) {
-      await expect(this.choice(legend).getByRole('checkbox', { name: label, exact: true }), `${legend}: ${label}`).toBeChecked();
+      await expect(choiceOption(this.choice(legend), label), `${legend}: ${label}`).toBeChecked();
     }
     for (const box of PREFERENCE_BOXES) await expect(this.preference(box), box).toBeChecked({ checked: s.preferences.includes(box) });
     await this.expectHandling(s.handling);

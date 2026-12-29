@@ -13,6 +13,7 @@ import {
 } from '../../test-data/exam-preparation/end-semester-attendance.data';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
 import { PaperScreenPage } from './PaperScreenPage';
+import { expectRows } from '../../utils/table';
 
 /**
  * End Semester Attendance (EP-13): for each question paper of an exam cycle, who was present. Everyone starts present;
@@ -85,15 +86,12 @@ export class EndSemesterAttendancePage extends PaperScreenPage {
    * `presentOf` says (the plan's by default), the abstract and the absentees list.
    */
   async expectSheet(paper: AttendancePaperPlan, presentOf: (s: PaperStudent) => boolean = (s) => s.present): Promise<void> {
-    await expect(this.studentRows).toHaveCount(paper.students.length);
-    for (const [i, s] of paper.students.entries()) {
-      const row = this.studentRows.nth(i);
-      await expect(row.getByRole('cell').nth(0)).toHaveText(String(i + 1));
-      await expect(row.getByRole('cell').nth(1)).toHaveText(s.registerNo);
-      await expect(row.getByRole('cell').nth(2)).toHaveText(s.student.name);
-      if (presentOf(s)) await expect(this.presentBox(s.registerNo)).toBeChecked();
-      else await expect(this.presentBox(s.registerNo)).not.toBeChecked();
-    }
+    // Every line of the sheet at once: number, register number, name and the Present tick.
+    await expectRows(
+      this.studentRows,
+      (row) => [...row.cells.slice(0, 3), row.boxes[0]?.checked ?? false],
+      paper.students.map((s, i) => [String(i + 1), s.registerNo, s.student.name, presentOf(s)]),
+    );
     const absentees = paper.students.filter((s) => !presentOf(s));
     await expect(this.abstract).toContainText(abstractText(paper.students.length, absentees.length));
     if (absentees.length === 0) {

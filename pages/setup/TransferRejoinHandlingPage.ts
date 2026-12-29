@@ -68,6 +68,8 @@ export class TransferRejoinHandlingPage extends BasePage {
     await this.yearFilter.selectOption(String(year));
     await this.branchFilter.selectOption({ label: await this.optionStartingWith(this.branchFilter, BRANCH_NAME[branch]) });
     await this.search.fill('');
+    // While the list loads, the panel on the right already says "No students in this year and branch.": wait for the list.
+    await expect(this.page.getByText('Loading…')).toHaveCount(0);
   }
 
   studentButton(name: string): Locator {

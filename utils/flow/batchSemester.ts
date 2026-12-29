@@ -29,6 +29,13 @@ export async function waitingForExam(page: Page, exam: number, what: string): Pr
 /** Why a batch is not there yet, or null once it is: a batch is admitted when the college moves on to its first exam. */
 export const waitingForBatch = (page: Page, batch: number): Promise<string | null> => waitingForExam(page, examOfSemester(batch, 1), `batch ${batch} is admitted`);
 
+/** Whether the supplementary exam has been set up yet: its cycle is added only after the final semester's results. */
+export async function hasSupplementaryCycle(page: Page): Promise<boolean> {
+  const settings = new ExamSettingsPage(page);
+  await settings.openFresh(CYCLES_GROUP);
+  return (await settings.cycleRow(SUPPLEMENTARY_CYCLE).count()) > 0;
+}
+
 /** The exam the batch is at now: a semester's end-semester cycle (1–8), 'SUPPLEMENTARY', or null. */
 export async function currentAttemptCycle(page: Page): Promise<AttemptCycle | null> {
   const settings = new ExamSettingsPage(page);

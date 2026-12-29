@@ -95,21 +95,25 @@ export class PracticalExamSchedulesPage extends BasePage {
     this.serverRefusal = this.dialog.getByRole('alert').filter({ hasText: PRACTICAL_TEXT.serverRefusal });
   }
 
+  /** The cycle the screen opened on (the current one): its sittings came with the screen itself. */
+  private openedCycle = '';
+
   /** Opens the screen fresh (no filters left from an earlier test) and waits for its data. */
   async open(): Promise<void> {
     const screen = this.page.waitForResponse((r) => r.request().method() === 'GET' && r.url().includes('/api/practical-schedules/screen'));
     await this.goto();
-    await screen;
+    this.openedCycle = String(((await (await screen).json()) as { cycleId: number | null }).cycleId);
     await expect(this.page.getByText('Loading…')).toHaveCount(0);
   }
 
-  /** Shows a cycle's sittings (the screen starts on the current cycle; another is fetched when chosen). */
+  /** Shows a cycle's sittings (the screen starts on the current cycle; another is fetched when chosen). Needs `open()` first. */
   async showCycle(cycle: ExamCycleData): Promise<void> {
     const option = this.cycleSelect.locator('option', { hasText: cyclePattern(cycle) });
     await expect(option).toHaveCount(1);
     const value = (await option.getAttribute('value')) ?? '';
     if ((await this.cycleSelect.inputValue()) !== value) {
-      const loaded = this.page.waitForResponse((r) => r.request().method() === 'GET' && /\/api\/practical-schedules\?/.test(r.url()));
+      // The opening cycle is never fetched again.
+      const loaded = value === this.openedCycle ? undefined : this.page.waitForResponse((r) => r.request().method() === 'GET' && /\/api\/practical-schedules\?/.test(r.url()));
       await this.cycleSelect.selectOption(value);
       await loaded;
     }

@@ -3,6 +3,7 @@ import { EXAM_HALLS, HallData, availableSeats, expectedSeatGrid } from '../../te
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
 import { onceConfirm } from '../../utils/confirm';
+import { choiceOption } from '../../utils/choice';
 
 /** Exam Halls (SU-10): halls on the left; on the right the layout form and a seating preview you can click. */
 export class ExamHallsPage extends BasePage {
@@ -78,7 +79,7 @@ export class ExamHallsPage extends BasePage {
   }
 
   async choose(legend: string, label: string): Promise<void> {
-    await this.choice(legend).getByRole('checkbox', { name: label, exact: true }).check();
+    await choiceOption(this.choice(legend), label).check();
   }
 
   /** A seat in the preview, by its position on the grid. */
@@ -112,8 +113,8 @@ export class ExamHallsPage extends BasePage {
     await expect(this.rows).toHaveValue(String(h.rows));
     await expect(this.columns).toHaveValue(String(h.columns));
     await expect(this.occupants).toHaveValue(String(h.occupants));
-    await expect(this.choice('Numbering order').getByRole('checkbox', { name: h.numberingOrder, exact: true })).toBeChecked();
-    await expect(this.choice('Direction').getByRole('checkbox', { name: h.direction, exact: true })).toBeChecked();
+    await expect(choiceOption(this.choice('Numbering order'), h.numberingOrder)).toBeChecked();
+    await expect(choiceOption(this.choice('Direction'), h.direction)).toBeChecked();
     await this.expectSeating(h);
   }
 

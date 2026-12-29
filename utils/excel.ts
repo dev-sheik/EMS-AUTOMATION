@@ -35,18 +35,24 @@ export async function writeSubjectImport(fileName: string, year: number, subject
 
 const dmy = (iso: string) => iso.split('-').reverse().join('-');
 
+/** The importer's columns for the details only full classes have (see StudentData.details). */
+const DETAIL_COLUMNS = ['BloodGroup', 'Nationality', 'Medium', 'BoardingStatus', 'AdmissionQuota', 'DoorNoStreet', 'TownTaluk', 'CityDistrict', 'State', 'Country', 'PinNo'];
+
+const detailsOf = ({ details: d }: StudentData): string[] =>
+  d ? [d.bloodGroup, d.nationality, d.medium, d.boardingStatus, d.admissionQuota, d.doorNoStreet, d.townTaluk, d.cityDistrict, d.state, d.country, d.pinCode] : [];
+
 /** Writes a student-import workbook (the columns the EMS importer understands) and returns its path. */
 export async function writeStudentImport(fileName: string, year: number, students: readonly StudentData[]): Promise<string> {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('Students');
   sheet.addRow([
     'Admission no', 'Year', 'Major', 'Name', 'Initial', 'Gender', 'DOB', 'DOJ', 'Section', 'Roll no',
-    'Parent name', 'Parent relation', 'Phone no', 'Email id',
+    'Parent name', 'Parent relation', 'Phone no', 'Email id', ...(students.some((s) => s.details) ? DETAIL_COLUMNS : []),
   ]);
   for (const s of students) {
     sheet.addRow([
       s.admissionNo, year, BRANCH_CODE[s.branch], s.name, s.initial, s.gender === 'Male' ? 'M' : 'F', dmy(s.dateOfBirth), dmy(s.admissionDate),
-      s.section, s.rollNo, s.guardianName, s.guardianRelation, s.phone, s.email,
+      s.section, s.rollNo, s.guardianName, s.guardianRelation, s.phone, s.email, ...detailsOf(s),
     ]);
   }
   fs.mkdirSync(GENERATED, { recursive: true });

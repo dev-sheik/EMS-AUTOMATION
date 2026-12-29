@@ -73,7 +73,8 @@ export default defineConfig({
       testDir: `./tests/${name}`,
       // One full-flow test is a whole module or semester with its prerequisites re-checked, at human speed.
       ...(name === 'full-flow' ? { timeout: 3_600_000 } : {}),
-      use: { ...devices['Desktop Chrome'] },
+      // A trace of an hour-long exam grows to gigabytes and slows the browser; the full flow keeps its screenshots.
+      use: { ...devices['Desktop Chrome'], ...(name === 'full-flow' ? { trace: 'off' as const } : {}) },
     })),
   ],
 });

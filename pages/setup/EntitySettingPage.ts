@@ -39,8 +39,12 @@ export class EntitySettingPage extends BasePage {
   async ensureYear(list: YearList, year: number): Promise<EnsureResult> {
     await this.open(list);
     if ((await this.yearRow(year).count()) > 0) return 'verified';
+    // Wait for the server's answer: reopening straight after the click cancels the request before it is sent.
+    const added = this.page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/api/masters/${list}/years`));
     await this.newYear.fill(String(year));
     await this.addButton.click();
+    const response = await added;
+    if (!response.ok()) throw new Error(`Adding ${year} to the list of ${list} was refused: ${await response.text()}`);
     await this.open(list);
     await expect(this.yearRow(year)).toHaveCount(1);
     return 'created';

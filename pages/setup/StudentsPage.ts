@@ -1,9 +1,13 @@
 import { Download, Locator, Page, expect } from '@playwright/test';
-import { BATCH2022, BranchCode, FIRST_LATERAL_SERIAL, INSTITUTION_CODE, LATERAL_STUDENTS, StudentData, breakOf, studentsOf, expectedRegisterNo } from '../../test-data';
+import { BATCH2022, BranchCode, FIRST_LATERAL_SERIAL, INSTITUTION_CODE, LATERAL_STUDENTS, MOVING_STUDENT, StudentData, breakOf, isSampled, studentsOf, expectedRegisterNo } from '../../test-data';
 import { writeStudentImport } from '../../utils/excel';
+import { readRows } from '../../utils/table';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
 import { onceConfirm } from '../../utils/confirm';
+
+/** The date and gender as the list prints them: dd-mm-yyyy, M or F. */
+const listedDate = (iso: string): string => iso.split('-').reverse().join('-');
 
 const BRANCH_NAME: Record<BranchCode, string> = {
   CSE: BATCH2022.branches[0].name,
@@ -112,6 +116,23 @@ export class StudentsPage extends BasePage {
     return this.page.getByRole('group', { name, exact: true });
   }
 
+  private get listRows(): Locator {
+    return this.page.locator('table').first().locator('tbody > tr');
+  }
+
+  /** The list on screen shows each of these students with their own name, date of birth and gender; read in one go. */
+  async expectListed(students: readonly StudentData[]): Promise<void> {
+    await expect
+      .poll(async () => {
+        const listed = new Map((await readRows(this.listRows)).map((r) => [r.cells[1], r.cells]));
+        return students.map((s) => {
+          const cells = listed.get(s.admissionNo);
+          return cells ? [cells[1], cells[2], cells[3], cells[4]] : [s.admissionNo, 'not listed'];
+        });
+      })
+      .toEqual(students.map((s) => [s.admissionNo, s.name, listedDate(s.dateOfBirth), s.gender === 'Male' ? 'M' : 'F']));
+  }
+
   /* ---------- form ---------- */
 
   async fillForm(data: StudentData): Promise<void> {
@@ -127,10 +148,27 @@ export class StudentsPage extends BasePage {
     await this.guardianRelation.fill(data.guardianRelation);
     await this.phone.fill(data.phone);
     await this.email.fill(data.email);
+    if (data.details) {
+      const d = data.details;
+      await this.page.locator('#stu-bloodGroup').selectOption(d.bloodGroup);
+      for (const [label, value] of this.textDetails(data)) await this.page.getByLabel(label, { exact: true }).fill(value);
+      await this.group('Medium in HSC').getByLabel(d.medium, { exact: true }).check();
+      await this.group('Boarding status').getByLabel(d.boardingStatus, { exact: true }).check();
+      await this.group('Admission quota').getByLabel(d.admissionQuota, { exact: true }).check();
+    }
     if (data.lateralFrom !== undefined) {
       await this.group('Mode of admission').getByLabel('Lateral', { exact: true }).check();
       await this.semesterAdmitted.fill(String(data.lateralFrom));
     }
+  }
+
+  /** The address and nationality boxes of a student of a full class, by label. */
+  private textDetails({ details: d }: StudentData): [string, string][] {
+    if (!d) return [];
+    return [
+      ['Nationality', d.nationality], ['Door number and street', d.doorNoStreet], ['Town / taluk', d.townTaluk], ['City / district', d.cityDistrict],
+      ['State', d.state], ['Country', d.country], ['PIN code', d.pinCode],
+    ];
   }
 
   /** The semester a student was admitted to: 1, or a later one for a lateral entry, transfer or rejoin. */
@@ -151,6 +189,14 @@ export class StudentsPage extends BasePage {
     await expect(this.guardianRelation).toHaveValue(data.guardianRelation);
     await expect(this.phone).toHaveValue(data.phone);
     await expect(this.email).toHaveValue(data.email);
+    if (data.details) {
+      const d = data.details;
+      await expect(this.page.locator('#stu-bloodGroup')).toHaveValue(d.bloodGroup);
+      for (const [label, value] of this.textDetails(data)) await expect(this.page.getByLabel(label, { exact: true })).toHaveValue(value);
+      await expect(this.group('Medium in HSC').getByLabel(d.medium, { exact: true })).toBeChecked();
+      await expect(this.group('Boarding status').getByLabel(d.boardingStatus, { exact: true })).toBeChecked();
+      await expect(this.group('Admission quota').getByLabel(d.admissionQuota, { exact: true })).toBeChecked();
+    }
     if (data.lateralFrom !== undefined) {
       await expect(this.group('Mode of admission').getByLabel('Lateral', { exact: true })).toBeChecked();
       await expect(this.semesterAdmitted).toHaveValue(String(data.lateralFrom));
@@ -203,9 +249,10 @@ export class StudentsPage extends BasePage {
   async importWorkbook(file: string, count: number): Promise<void> {
     await this.openImportDialog();
     await this.chooseImportFile(file);
-    await expect(this.importSummary).toContainText(`All ${count} rows are correct and ready to import.`);
+    await expect(this.importSummary).toContainText(`All ${count} rows are correct and ready to import.`, { timeout: 60_000 });
     await this.dialog.getByRole('button', { name: `Import ${count} students` }).click();
-    await expect(this.importSummary).toContainText(`Imported ${count} students.`);
+    // A class of 200 takes the server a while (it allows itself two minutes).
+    await expect(this.importSummary).toContainText(`Imported ${count} students.`, { timeout: 130_000 });
     await this.closeDialog();
   }
 
@@ -230,13 +277,17 @@ export class StudentsPage extends BasePage {
     return this.dialog.getByRole('checkbox');
   }
 
+  /** The students on the list who do not hold the register number the data set expects (read in one go). */
+  private async wronglyNumbered(students: readonly StudentData[]): Promise<string[]> {
+    const numbers = new Map((await readRows(this.listRows)).map((r) => [r.cells[1], r.cells[5]]));
+    return students
+      .filter((s) => numbers.get(s.admissionNo) !== expectedRegisterNo(s))
+      .map((s) => `${s.admissionNo}: ${numbers.get(s.admissionNo) || 'no number'}, not ${expectedRegisterNo(s)}`);
+  }
+
   /** True when every one of these students already holds the number the data set expects. */
   async allNumbered(students: readonly StudentData[]): Promise<boolean> {
-    for (const student of students) {
-      const text = (await this.row(student.admissionNo).textContent()) ?? '';
-      if (!text.includes(expectedRegisterNo(student))) return false;
-    }
-    return true;
+    return (await this.wronglyNumbered(students)).length === 0;
   }
 
   /** The register numbers of one mode of admission in a batch's branch: regular students from 001, lateral entry from 301. */
@@ -263,7 +314,7 @@ export class StudentsPage extends BasePage {
     await expect(this.dialog.getByRole('status')).toContainText(`Numbered ${count} students`);
     await this.closeDialog();
 
-    for (const student of students) await expect(this.row(student.admissionNo)).toContainText(expectedRegisterNo(student));
+    await expect.poll(() => this.wronglyNumbered(students)).toEqual([]);
     return 'created';
   }
 
@@ -317,21 +368,70 @@ export class StudentsPage extends BasePage {
   }
 
   /**
-   * The batch's year, every student it admits to its first year, then register numbers for both branches. A student who has
-   * since moved on to the junior batch (a rejoin) is looked up there.
+   * The rest of a full class: whoever is missing is loaded through the screen's own Excel import (one workbook, both
+   * branches), then each list is checked in one go and the forms of the samples are opened (isSampled).
    */
-  async ensureAll(batch: number = BATCH2022.year): Promise<Record<string, EnsureResult>> {
+  private async ensureClassmates(batch: number, classmates: readonly StudentData[], beforeImport: () => Promise<void>): Promise<EnsureResult> {
+    const missing: StudentData[] = [];
+    for (const branch of ['CSE', 'ECE'] as const) {
+      await this.show(branch, batch);
+      const listed = new Set((await readRows(this.listRows)).map((r) => r.cells[1]));
+      missing.push(...classmates.filter((s) => s.branch === branch && !listed.has(s.admissionNo)));
+    }
+    if (missing.length > 0) {
+      await beforeImport();
+      const file = await writeStudentImport(`students-${batch}-class.xlsx`, batch, missing);
+      await this.open();
+      await this.importWorkbook(file, missing.length);
+      await this.open();
+    }
+    for (const branch of ['CSE', 'ECE'] as const) {
+      const ofBranch = classmates.filter((s) => s.branch === branch);
+      await this.show(branch, batch);
+      await this.expectListed(ofBranch);
+      for (const student of ofBranch.filter(isSampled)) {
+        await this.studentButton(student.name).click();
+        await this.expectValues(student);
+      }
+    }
+    return missing.length > 0 ? 'created' : 'verified';
+  }
+
+  /**
+   * The batch's year, every student it admits to its first year, then register numbers for both branches. The students
+   * with a story of their own go in through the form, the rest of a full class through the import. A student who has
+   * since moved on to the junior batch (a rejoin) is looked up there. `beforeImport` may refuse to add a missing class.
+   */
+  async ensureAll(batch: number = BATCH2022.year, beforeImport: () => Promise<void> = async () => {}): Promise<Record<string, EnsureResult>> {
     const result: Record<string, EnsureResult> = { [`year ${batch}`]: await this.ensureYear(batch) };
     const stayed: Record<BranchCode, StudentData[]> = { CSE: [], ECE: [] };
-    for (const branch of ['CSE', 'ECE'] as const) {
-      for (const student of studentsOf(branch, batch)) {
-        const moved = await this.movedTo(student);
-        if (moved === undefined) stayed[branch].push(student);
-        result[student.admissionNo] = await this.ensureStudent(student, moved);
+    const admitted = [...studentsOf('CSE', batch), ...studentsOf('ECE', batch)];
+    for (const student of admitted.filter((s) => !s.classmate)) {
+      if (await this.isBetweenMoves(student)) {
+        result[student.admissionNo] = 'verified';
+        continue;
       }
+      const moved = await this.movedTo(student);
+      if (moved === undefined) stayed[student.branch].push(student);
+      result[student.admissionNo] = await this.ensureStudent(student, moved);
+    }
+    const classmates = admitted.filter((s) => s.classmate);
+    if (classmates.length > 0) {
+      result[`${batch}: the rest of the class, ${classmates.length} students`] = await this.ensureClassmates(batch, classmates, beforeImport);
+      for (const student of classmates) stayed[student.branch].push(student);
     }
     for (const branch of ['CSE', 'ECE'] as const) result[batch === BATCH2022.year ? `register numbers ${branch}` : `${batch} register numbers ${branch}`] = await this.ensureNumbersOf(stayed[branch], 'Regular');
     return result;
+  }
+
+  /**
+   * Whether the student of the planned transfers is in the other branch now: a run that stopped between the transfer and
+   * the transfer back leaves them there. They must not be admitted a second time; Transfer / Rejoin goes on from there.
+   */
+  private async isBetweenMoves(student: StudentData): Promise<boolean> {
+    if (student.admissionNo !== MOVING_STUDENT.admissionNo) return false;
+    await this.show(student.branch === 'CSE' ? 'ECE' : 'CSE', student.batch);
+    return (await this.row(student.admissionNo).count()) > 0;
   }
 
   /** The junior batch a student with a planned break is in by now, or undefined while they are still in their own. */

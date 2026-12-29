@@ -1,6 +1,7 @@
-import { BATCH_YEAR } from '../../config';
+import { BATCH_YEAR, CLASS_SIZE } from '../../config';
+import { byText, remember } from '../remember';
 import { ExamNo, hasBatch } from '../setup/batches.data';
-import { ALL_STUDENTS, StudentData, admissionNoOf, firstExamOf, studentByAdmissionNo } from '../setup/students.data';
+import { ALL_STUDENTS, LATERAL_SERIAL, StudentData, admissionNoOf, firstExamOf, studentByAdmissionNo } from '../setup/students.data';
 import { SubjectData, subjectByCode } from '../setup/subjects.data';
 
 /**
@@ -12,7 +13,8 @@ import { SubjectData, subjectByCode } from '../setup/subjects.data';
  * Screens that take marks on another scale (an answer script out of 100, say) convert from these.
  *
  * Most papers are passed, with a mark that follows the student's ability and varies from paper to paper. The planned
- * failures below make arrears, a repeat failure and a supplementary examination happen for real.
+ * failures below make arrears, a repeat failure and a supplementary examination happen for real. In a full class
+ * (CLASS_SIZE) more students fail the same papers, see CLASS_FAILURES.
  *
  * The app puts every pending arrear on the very next exam's nominal roll by itself (subjects re-attempt "every
  * semester", apps/server/src/nominal-roll/arrears.ts), so every retake below is in the next cycle.
@@ -131,17 +133,9 @@ const SHARED_PAPER_PLAN: readonly PlannedOutcome[] = [
 ];
 
 /** The outcomes of the batches in the data set; the arrears between batches need a second batch. */
-const PLAN: readonly PlannedOutcome[] = [...BATCH_2022_PLAN, ...(hasBatch(BATCH_YEAR + 1) ? SHARED_PAPER_PLAN : [])].filter((p) =>
+const NAMED_PLAN: readonly PlannedOutcome[] = [...BATCH_2022_PLAN, ...(hasBatch(BATCH_YEAR + 1) ? SHARED_PAPER_PLAN : [])].filter((p) =>
   ALL_STUDENTS.some((s) => s.admissionNo === p.admissionNo),
 );
-
-/** The plan as the run expects it: with the absentee gap skipped, nothing is planned after an absence. */
-export const PLANNED_OUTCOMES: readonly PlannedOutcome[] = SKIP_ABSENTEE_AB_CHECK
-  ? PLAN.map((p) => {
-      const absent = p.attempts.findIndex((a) => a.result === 'ABSENT');
-      return absent < 0 ? p : { ...p, attempts: p.attempts.slice(0, absent + 1) };
-    })
-  : PLAN;
 
 /** How well each student does, as a fraction of the maximum (the plan's only "randomness", fixed). */
 const ABILITY: Record<string, number> = {
@@ -155,7 +149,7 @@ const ABILITY: Record<string, number> = {
   [admissionNoOf('ECE', 2)]: 0.88, // Priya Dharshini: distinction
   [admissionNoOf('ECE', 3)]: 0.64, // Naveen Kumar: absent once
   [admissionNoOf('ECE', 4)]: 0.72, // Gayathri Devi: failed twice
-  [admissionNoOf('CSE', 7)]: 0.79, // Vasanth Kumar: lateral entry in semester 3
+  [admissionNoOf('CSE', LATERAL_SERIAL)]: 0.79, // Vasanth Kumar: lateral entry in semester 3
 
   [admissionNoOf('CSE', 1, 2023)]: 0.84, // Hari Prakash
   [admissionNoOf('CSE', 2, 2023)]: 0.91, // Kavya Shree
@@ -193,20 +187,65 @@ const ABILITY: Record<string, number> = {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
+/** A fixed number from 0 up to 1 for a student who fills up a class; `step` gives the same student another one. */
+const draw = (s: StudentData, step: number): number => ((Number(s.rollNo) * step + s.batch * 11 + (s.branch === 'CSE' ? 0 : 29)) % 101) / 101;
+
+/** The ability of a named student is written above; the rest of a class spreads from weak to very good, most in the middle. */
+const abilityOf = (s: StudentData): number => (s.classmate ? 0.58 + (0.34 * (draw(s, 37) + draw(s, 54))) / 2 : ABILITY[s.admissionNo] ?? 0.75);
+
+/**
+ * In a full class the paper of every planned failure is failed by more students: the weakest of the class (about 11 in
+ * 100 for a written paper, 3 for a laboratory), each in one paper only. The papers with arrears stay the same few, so
+ * the exams keep their shape, but an arrear paper has a real number of writers. Most clear it at the next exam. Where
+ * the named student fails twice every third one does too, and clears it with the batch below. Only the named student goes
+ * to the supplementary exam. Nobody but Naveen Kumar is absent, as the app has no result for an absentee yet.
+ */
+const CLASS_FAILURES: readonly PlannedOutcome[] = NAMED_PLAN.filter((p) => p.attempts[0]?.result === 'FAIL').flatMap((plan, _, plans) => {
+  const { branch, batch } = studentByAdmissionNo(plan.admissionNo);
+  const subject = subjectByCode(plan.subjectCode);
+  const sameClass = plans.filter((p) => studentByAdmissionNo(p.admissionNo).branch === branch && studentByAdmissionNo(p.admissionNo).batch === batch);
+  const weakest = ALL_STUDENTS.filter((s) => s.classmate && s.branch === branch && s.batch === batch).sort((a, b) => abilityOf(a) - abilityOf(b) || byText(a.admissionNo, b.admissionNo));
+  const failing = Math.round(CLASS_SIZE * (subject.category === 'Theory' ? 0.11 : 0.03));
+  const [first, second, third] = plan.attempts.map((a) => a.cycle) as [AttemptCycle, AttemptCycle, AttemptCycle | undefined];
+  return Array.from({ length: failing }, (_n, i) => weakest[sameClass.indexOf(plan) + sameClass.length * i])
+    .filter((s): s is StudentData => s !== undefined)
+    .map((s, i): PlannedOutcome => {
+      const fail = Math.round(subject.externalMax * (0.24 + 0.22 * draw(s, 71)));
+      const again = Math.min(subject.externalMin - 1, fail + 2);
+      const pass = Math.max(Math.round(subject.externalMax * (0.55 + 0.14 * draw(s, 23))), subject.totalMin - internalMark(s.admissionNo, subject.code));
+      const twice = third !== undefined && third !== 'SUPPLEMENTARY' && i % 3 === 2;
+      return {
+        admissionNo: s.admissionNo,
+        subjectCode: subject.code,
+        attempts: [
+          { cycle: first, result: 'FAIL', external: fail },
+          ...(twice ? [{ cycle: second, result: 'FAIL' as const, external: again }, { cycle: third, result: 'PASS' as const, external: pass }] : [{ cycle: second, result: 'PASS' as const, external: pass }]),
+        ],
+        why: twice ? 'one of the class who fail the paper twice' : 'one of the class who fail the paper and clear it at the next exam',
+      };
+    });
+});
+
+/** The plan as the run expects it: with the absentee gap skipped, nothing is planned after an absence. */
+export const PLANNED_OUTCOMES: readonly PlannedOutcome[] = [...NAMED_PLAN, ...CLASS_FAILURES].map((p) => {
+  const absent = p.attempts.findIndex((a) => a.result === 'ABSENT');
+  return SKIP_ABSENTEE_AB_CHECK && absent >= 0 ? { ...p, attempts: p.attempts.slice(0, absent + 1) } : p;
+});
+
 /** A fixed wobble of -5..+5 percentage points per student and paper, so marks are not all alike. */
 function wobble(student: StudentData, subject: SubjectData): number {
   const n = Number(student.admissionNo.slice(-3));
   return (((subject.serial * 7 + subject.semester * 3 + n * 5) % 11) - 5) / 100;
 }
 
-export const plannedOutcome = (admissionNo: string, subjectCode: string): PlannedOutcome | undefined =>
-  PLANNED_OUTCOMES.find((p) => p.admissionNo === admissionNo && p.subjectCode === subjectCode);
+const outcomes = new Map(PLANNED_OUTCOMES.map((p) => [`${p.admissionNo} ${p.subjectCode}`, p]));
+export const plannedOutcome = (admissionNo: string, subjectCode: string): PlannedOutcome | undefined => outcomes.get(`${admissionNo} ${subjectCode}`);
 
 /** The internal mark (out of internalMax). Always a pass: the planned failures are all in the end-semester exam. */
 export function internalMark(admissionNo: string, subjectCode: string): number {
   const student = studentByAdmissionNo(admissionNo);
   const subject = subjectByCode(subjectCode);
-  const fraction = clamp((ABILITY[admissionNo] ?? 0.75) + wobble(student, subject) + 0.04, 0.55, 0.98);
+  const fraction = clamp(abilityOf(student) + wobble(student, subject) + 0.04, 0.55, 0.98);
   return Math.max(subject.internalMin, Math.round(subject.internalMax * fraction));
 }
 
@@ -219,7 +258,7 @@ export function externalMark(admissionNo: string, subjectCode: string, cycle: At
   if (planned) return planned.result === 'ABSENT' ? 'ABSENT' : (planned.external as number);
   const student = studentByAdmissionNo(admissionNo);
   const subject = subjectByCode(subjectCode);
-  const fraction = clamp((ABILITY[admissionNo] ?? 0.75) + wobble(student, subject), 0.55, 0.97);
+  const fraction = clamp(abilityOf(student) + wobble(student, subject), 0.55, 0.97);
   const mark = Math.round(subject.externalMax * fraction);
   // Unplanned papers always pass, with the total passing too.
   const needTotal = subject.totalMin - internalMark(admissionNo, subjectCode);
@@ -228,8 +267,11 @@ export function externalMark(admissionNo: string, subjectCode: string, cycle: At
 
 /** The arrear papers a student carries into a cycle: failed or absent earlier and not yet passed. */
 export function arrearsWrittenIn(cycle: AttemptCycle): { admissionNo: string; subjectCode: string }[] {
-  return PLANNED_OUTCOMES.filter((p) => p.attempts.slice(1).some((a) => a.cycle === cycle)).map((p) => ({ admissionNo: p.admissionNo, subjectCode: p.subjectCode }));
+  return remember(arrears, String(cycle), () =>
+    PLANNED_OUTCOMES.filter((p) => p.attempts.slice(1).some((a) => a.cycle === cycle)).map((p) => ({ admissionNo: p.admissionNo, subjectCode: p.subjectCode })),
+  );
 }
+const arrears = new Map<string, { admissionNo: string; subjectCode: string }[]>();
 
 /** Whether a paper is passed by the end of a cycle (its regular attempt counts from the exam of its own semester). */
 export function passedBy(admissionNo: string, subjectCode: string, cycle: AttemptCycle): boolean {

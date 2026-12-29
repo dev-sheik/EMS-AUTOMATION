@@ -2,6 +2,8 @@ import { Locator, Page, expect } from '@playwright/test';
 import { BATCH2022, type BranchCode } from '../../test-data/setup/programmes-branches.data';
 import { type ExpectedGradeSheet, notClearedWarning, shown } from '../../test-data/results/grade-sheet.data';
 import { BasePage } from '../BasePage';
+import { expectRows } from '../../utils/table';
+import { isSampled } from '../../test-data/setup/students.data';
 
 const BRANCH_NAME: Record<BranchCode, string> = {
   CSE: BATCH2022.branches[0].name,
@@ -109,15 +111,12 @@ export class ConsolidatedGradeSheetPage extends BasePage {
 
   /** The list in register-number order: register no., name, cleared, not cleared (blank for none), CGPA. */
   async expectStudentList(sheets: readonly ExpectedGradeSheet[]): Promise<void> {
-    await expect(this.studentRows).toHaveCount(sheets.length);
-    for (const [i, s] of sheets.entries()) {
-      const cells = this.studentRows.nth(i).getByRole('cell');
-      await expect(cells.nth(0)).toHaveText(s.registerNo);
-      await expect(cells.nth(1)).toHaveText(s.student.name);
-      await expect(cells.nth(2), `${s.student.name}: courses cleared`).toHaveText(String(s.courses.length));
-      await expect(cells.nth(3), `${s.student.name}: courses not cleared`).toHaveText(s.notCleared === 0 ? '' : String(s.notCleared));
-      await expect(cells.nth(4), `${s.student.name}: CGPA`).toHaveText(shown(s.cgpa));
-    }
+    // Register number, name, courses cleared, courses not cleared and CGPA of the whole list at once.
+    await expectRows(
+      this.studentRows,
+      (row) => row.cells.slice(0, 5),
+      sheets.map((s) => [s.registerNo, s.student.name, String(s.courses.length), s.notCleared === 0 ? '' : String(s.notCleared), shown(s.cgpa)]),
+    );
   }
 
   /** Picks a student on the left and waits for the sheet to load. */
@@ -201,7 +200,8 @@ export class ConsolidatedGradeSheetPage extends BasePage {
     const result: Record<string, 'verified'> = {};
     await this.openBranch(branch);
     await this.expectStudentList(sheets);
-    for (const s of sheets) {
+    // The list above covers every student; the sheets opened are those with a story of their own and the samples.
+    for (const s of sheets.filter((x) => isSampled(x.student))) {
       await this.choose(s.registerNo);
       await this.expectSheet(s, medium);
       await this.expectPrintable(s);

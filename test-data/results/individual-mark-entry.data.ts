@@ -1,5 +1,5 @@
 import { BATCH_YEAR } from '../../config';
-import { ALL_STUDENTS, StudentData, batchAt } from '../setup/students.data';
+import { ALL_STUDENTS, StudentData, batchAt, isSampled } from '../setup/students.data';
 import { AttemptCycle } from './marks-plan.data';
 import { MarkLine, SheetResult, branchNameOf, markLinesOf } from './mark-entry.data';
 
@@ -26,8 +26,11 @@ export function papersOfStudent(student: StudentData, attempt: AttemptCycle): Ma
     .sort((a, b) => a.subject.semester - b.subject.semester || a.subject.serial - b.subject.serial || a.subject.code.localeCompare(b.subject.code));
 }
 
-/** The students of every batch who write anything in a cycle (everyone in an end-semester exam; only those with arrears in a supplementary one). */
-export const studentsOfCycle = (attempt: AttemptCycle): StudentData[] => ALL_STUDENTS.filter((s) => papersOfStudent(s, attempt).length > 0);
+/**
+ * The students of every batch looked up in a cycle: those who write anything in it (in a supplementary exam only the ones
+ * with arrears), and of a full class the samples (isSampled). Everyone's marks are checked on Final Mark Review.
+ */
+export const studentsOfCycle = (attempt: AttemptCycle): StudentData[] => ALL_STUDENTS.filter((s) => isSampled(s) && papersOfStudent(s, attempt).length > 0);
 
 /** The student card above the table: the batch is the one the student is in today (batch 2022 unless another is given). */
 export const studentCard = (student: StudentData, semesterNo: number, batch: number = BATCH_YEAR) => ({

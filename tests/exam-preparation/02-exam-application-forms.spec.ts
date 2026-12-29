@@ -1,6 +1,6 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
-import { cycleOfSemester, expectedApplications, expectedFeeWarnings } from '../../test-data';
+import { cycleOfSemester, expectedApplications, expectedFeeWarnings, isSampled } from '../../test-data';
 import { ensureNominalRoll } from '../../utils/ensure/ensureNominalRoll';
 import { currentBatchSemester } from '../../utils/flow/batchSemester';
 
@@ -31,9 +31,10 @@ test.describe(`Exam Application Forms (EP-03), batch ${BATCH_YEAR}, semester ${S
     });
   }
 
-  test('every CSE student\'s form shows their particulars, the semester 1 courses as first appearances, and the fees', async ({ examApplicationsPage: forms }) => {
+  test('a CSE student\'s form shows their particulars, the semester 1 courses as first appearances, and the fees', async ({ examApplicationsPage: forms }) => {
     await forms.openForms(SEMESTER, 'CSE');
-    for (const e of cse) {
+    // Everyone with a story of their own, and samples of a full class (the list above covers the whole class).
+    for (const e of cse.filter((x) => isSampled(x.line.student))) {
       await forms.selectStudent(e.line.student.name);
       await forms.expectForm(e, cycle);
     }

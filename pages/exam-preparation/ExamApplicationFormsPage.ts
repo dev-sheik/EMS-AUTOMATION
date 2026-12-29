@@ -12,6 +12,7 @@ import {
   semesterWord,
 } from '../../test-data';
 import { BasePage } from '../BasePage';
+import { expectRows } from '../../utils/table';
 
 const BRANCH_NAME: Record<BranchCode, string> = {
   CSE: BATCH2022.branches[0].name,
@@ -97,14 +98,11 @@ export class ExamApplicationFormsPage extends BasePage {
   }
 
   async expectList(expected: ApplicationExpectation[]): Promise<void> {
-    await expect(this.studentRows).toHaveCount(expected.length);
-    for (const [i, e] of expected.entries()) {
-      const cells = this.studentRows.nth(i).getByRole('cell');
-      await expect(cells.nth(0)).toHaveText(e.line.registerNo);
-      await expect(cells.nth(1)).toHaveText(e.line.student.name);
-      await expect(cells.nth(2)).toHaveText(String(e.courses.length));
-      await expect(cells.nth(3)).toHaveText(rupees2(e.total));
-    }
+    await expectRows(
+      this.list.locator('tbody > tr'),
+      (row) => row.cells.slice(0, 4),
+      expected.map((e) => [e.line.registerNo, e.line.student.name, String(e.courses.length), rupees2(e.total)]),
+    );
   }
 
   async selectStudent(name: string): Promise<void> {
@@ -127,7 +125,8 @@ export class ExamApplicationFormsPage extends BasePage {
     await expect(s.getByText(applicationTitle(cycle), { exact: true })).toBeVisible();
     await expect(s.getByText(student.name.toUpperCase(), { exact: true })).toBeVisible();
     await expect(s.getByText(semesterWord(e.line.semester), { exact: true })).toBeVisible();
-    await expect(s.getByText(e.line.registerNo, { exact: true })).toBeVisible();
+    // Printed among the particulars and again under the barcode.
+    await expect(s.getByText(e.line.registerNo, { exact: true }).first()).toBeVisible();
     await expect(s.getByText(BRANCH_NAME[student.branch].toUpperCase(), { exact: true })).toBeVisible();
     await expect(s.getByText(dmy(student.dateOfBirth), { exact: true })).toBeVisible();
 

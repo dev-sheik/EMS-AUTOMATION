@@ -1,4 +1,5 @@
 import { BATCH_YEAR } from '../../config';
+import { remember } from '../remember';
 import { batchSemester, batchesInExam } from '../setup/batches.data';
 import { SUPPLEMENTARY_CYCLE, cycleOfSemester } from '../setup/exam-settings.data';
 import { HOLIDAYS } from '../setup/holidays.data';
@@ -91,7 +92,10 @@ function regularEntries(branch: BranchCode, exam: number, batch: number): Timeta
 }
 
 /** The published timetable of one department for an exam, every batch that writes it (the oldest first). */
-function departmentTimetable(branch: BranchCode, exam: number): TimetableEntry[] {
+const departmentTimetable = (branch: BranchCode, exam: number): TimetableEntry[] => remember(timetables, `${branch} ${exam}`, () => datedPapers(branch, exam));
+const timetables = new Map<string, TimetableEntry[]>();
+
+function datedPapers(branch: BranchCode, exam: number): TimetableEntry[] {
   const batches = batchesInExam(exam);
   const regular = batches.flatMap((batch) => regularEntries(branch, exam, batch));
   // One question paper, one date: an arrear follows the regular paper of its subject, or an arrear already dated.

@@ -1,4 +1,5 @@
 import { BATCH_YEAR } from '../../config';
+import { byNumber } from '../remember';
 import { regularSubjects } from '../exam-preparation/nominal-roll.data';
 import { cycleOfSemester, type ExamCycleData } from '../setup/exam-settings.data';
 import { FINAL_CLASSIFICATION_SCHEME } from '../setup/final-classification.data';
@@ -215,7 +216,7 @@ export function expectedGradeSheet(admissionNo: string, through: PublishedThroug
 export const expectedGradeSheets = (branch: StudentData['branch'], through: PublishedThrough = 'SUPPLEMENTARY', batch: number = BATCH_YEAR): ExpectedGradeSheet[] =>
   ALL_STUDENTS.filter((s) => s.branch === branch && batchAt(s, SEMESTERS) === batch)
     .map((s) => expectedGradeSheet(s.admissionNo, through))
-    .sort((a, b) => a.registerNo.localeCompare(b.registerNo, undefined, { numeric: true }));
+    .sort((a, b) => byNumber(a.registerNo, b.registerNo));
 
 /** A number as the screen prints it: plain JavaScript text, so 8.1 (not 8.10) and 1.5. */
 export const shown = (n: number | null): string => (n === null ? '' : String(n));

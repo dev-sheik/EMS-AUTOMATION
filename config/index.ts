@@ -20,12 +20,6 @@ if (!configs[envName]) {
 
 const base = configs[envName];
 
-export const env: EnvConfig = {
-  ...base,
-  baseURL: process.env.EMS_BASE_URL || base.baseURL,
-  apiURL: process.env.EMS_API_URL || base.apiURL,
-};
-
 /**
  * The first batch: the data set every module spec works on, and the batch the full flow follows from its setup to its
  * graduation (see the idempotent "ensure" rule).
@@ -51,10 +45,35 @@ function batchYears(setting: string | undefined): number[] {
   return years;
 }
 
+/** What a department admits every year: 100 students, in two sections (owner, 2026-12-26). */
+const YEARLY_INTAKE = 100;
+
+/**
+ * How many students each department admits every year. EMS_CLASS_SIZE (in .env) must match the database, like EMS_BATCHES:
+ * one conducted before 2026-12-26 holds only the ten named students of each year (6 CSE, 4 ECE) and needs
+ * EMS_CLASS_SIZE=0; a smaller number (20 or more) gives a quicker trial run on a fresh database.
+ */
+export const CLASS_SIZE: number = classSize(process.env.EMS_CLASS_SIZE);
+
+function classSize(setting: string | undefined): number {
+  if (!setting?.trim()) return YEARLY_INTAKE;
+  const size = Number(setting);
+  if (size === 0 || (Number.isInteger(size) && size >= 20 && size <= YEARLY_INTAKE)) return size;
+  throw new Error(`EMS_CLASS_SIZE "${setting}" is not valid: 0 (only the named students) or 20 to ${YEARLY_INTAKE}`);
+}
+
 /**
  * Secrets come only from environment variables, never from source. The shared dev server (TEST_ENV=dev) has its own
  * admin password, ADMIN_PASSWORD_DEV, so a local password is never tried there (5 wrong tries lock the account).
  */
+export const env: EnvConfig = {
+  ...base,
+  baseURL: process.env.EMS_BASE_URL || base.baseURL,
+  apiURL: process.env.EMS_API_URL || base.apiURL,
+  // Full classes make the big saves and lists slow (hundreds of rows at once), so they get longer before giving up.
+  timeouts: CLASS_SIZE > 0 ? { action: 90_000, navigation: 60_000, expect: 30_000 } : base.timeouts,
+};
+
 export const PASSWORD_VARIABLE = envName === 'dev' ? 'ADMIN_PASSWORD_DEV' : 'ADMIN_PASSWORD';
 export const credentials = {
   adminLogin: (envName === 'dev' ? process.env.ADMIN_LOGIN_DEV : undefined) || process.env.ADMIN_LOGIN || 'admin',

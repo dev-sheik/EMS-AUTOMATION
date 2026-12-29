@@ -1,3 +1,4 @@
+import { byNumber, remember } from '../remember';
 import { dummyNumberOf } from '../exam-preparation/dummy-numbering.data';
 import { appointmentsOfSemester } from '../exam-preparation/examiner-appointments.data';
 import { supplementaryTimetable } from '../exam-preparation/exam-timetable.data';
@@ -125,19 +126,23 @@ const chiefFor = (examiner: StaffData): StaffData => staffByCode(examiner.code =
 export const DATA_ENTRY_STAFF = 'STF002';
 
 /**
- * The theory sheets of an exam's cycle: one per written Q.P. code, its scripts in dummy-number order. Seniors and juniors
- * who write the same paper are on the same sheet.
+ * The theory sheets of an exam's cycle: the scripts of each written Q.P. code in dummy-number order, in bundles of 30 (a
+ * sheet takes no more), so a paper of 100 students has four sheets. Seniors and juniors who write the same paper are
+ * numbered, and therefore bundled, together.
  */
-export function theorySheets(semester: AttemptCycle): TheorySheet[] {
+export const theorySheets = (semester: AttemptCycle): TheorySheet[] => remember(theorySheetsOf, String(semester), () => makeTheorySheets(semester));
+const theorySheetsOf = new Map<string, TheorySheet[]>();
+
+function makeTheorySheets(semester: AttemptCycle): TheorySheet[] {
   const lines = (['CSE', 'ECE'] as const).flatMap((b) => batchesInExam(semester).flatMap((batch) => markLinesOf(b, semester, batch))).filter((l) => l.subject.category === 'Theory');
   const byQp = new Map<string, EntryLine[]>();
   for (const l of lines) byQp.set(l.qpCode, [...(byQp.get(l.qpCode) ?? []), entryOf(l, semester)]);
-  return [...byQp.entries()].map(([qpCode, all]) => {
-    const scripts = all.filter((e) => e.dummyNo !== null).sort((a, b) => (a.dummyNo as number) - (b.dummyNo as number));
-    if (scripts.length > SCRIPTS_PER_SHEET) throw new Error(`${qpCode} has more than ${SCRIPTS_PER_SHEET} scripts: split it into sheets`);
+  return [...byQp.entries()].flatMap(([qpCode, all]) => {
+    const written = all.filter((e) => e.dummyNo !== null).sort((a, b) => (a.dummyNo as number) - (b.dummyNo as number));
     const subject = (all[0] as EntryLine).line.subject;
     const { examiner, date } = valuationOf(semester, subject);
-    return {
+    const bundles = Array.from({ length: Math.ceil(written.length / SCRIPTS_PER_SHEET) }, (_, i) => written.slice(i * SCRIPTS_PER_SHEET, (i + 1) * SCRIPTS_PER_SHEET));
+    return bundles.map((scripts) => ({
       qpCode,
       subject,
       from: (scripts[0] as EntryLine).dummyNo as number,
@@ -147,12 +152,15 @@ export function theorySheets(semester: AttemptCycle): TheorySheet[] {
       chief: chiefFor(examiner),
       enteredBy: staffByCode(DATA_ENTRY_STAFF),
       valuationDate: date,
-    };
+    }));
   });
 }
 
 /** The practical sheets of an exam's cycle: one per laboratory or project of each batch's branch, students in register order. */
-export function practicalSheets(semester: AttemptCycle): PracticalSheet[] {
+export const practicalSheets = (semester: AttemptCycle): PracticalSheet[] => remember(practicalSheetsOf, String(semester), () => makePracticalSheets(semester));
+const practicalSheetsOf = new Map<string, PracticalSheet[]>();
+
+function makePracticalSheets(semester: AttemptCycle): PracticalSheet[] {
   const out: PracticalSheet[] = [];
   for (const { branch, batch } of (['CSE', 'ECE'] as const).flatMap((b) => batchesInExam(semester).map((year) => ({ branch: b, batch: year })))) {
     const lines = markLinesOf(branch, semester, batch).filter((l) => l.subject.category !== 'Theory');
@@ -160,7 +168,7 @@ export function practicalSheets(semester: AttemptCycle): PracticalSheet[] {
     for (const code of codes) {
       const students = lines
         .filter((l) => l.subject.code === code)
-        .sort((a, b) => a.registerNo.localeCompare(b.registerNo, undefined, { numeric: true }))
+        .sort((a, b) => byNumber(a.registerNo, b.registerNo))
         .map((l) => entryOf(l, semester));
       const subject = (students[0] as EntryLine).line.subject;
       const { examiner, date } = valuationOf(semester, subject);

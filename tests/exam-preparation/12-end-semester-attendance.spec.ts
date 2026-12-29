@@ -23,7 +23,8 @@ const cycle = cycleOfSemester(SEMESTER);
 const papers = attendancePapers(SEMESTER);
 const [first, second] = papers as [AttendancePaperPlan, AttendancePaperPlan];
 const [firstStudent] = first.students as [PaperStudent];
-const dates = [...new Set(papers.map((p) => p.timetable?.examDate ?? ''))].sort();
+// Laboratories and projects are not dated on the timetable, so they add no date to the list.
+const dates = [...new Set(papers.flatMap((p) => (p.timetable ? [p.timetable.examDate] : [])))].sort();
 const [firstDate] = dates as [string];
 /** Where the batch is now; the export test changes a saved sheet for a moment, which it only does in the batch's own semester. */
 let batchSemester: number | null = null;
