@@ -98,7 +98,7 @@ EMS_CLASS_SIZE=<empty for 100 students per department; 0 for a database conducte
 | Full flow against the shared dev server, URL only | `npm run test:dev` (https://emsdev.coesystems.in, password `ADMIN_PASSWORD_DEV`; creates the batch-2022 data there) |
 | Quality gates | `npm run typecheck` and `npm run lint` (must be clean; only the 2 known `no-conditional-in-test` warnings in `11-institution-settings.spec.ts` are tolerated) |
 
-Config facts (`playwright.config.ts`): one project per menu folder (`setup`, `exam-preparation`, `results`, `reports`, `full-flow`) plus `smoke`, `ui-chromium/firefox/webkit`; `workers: 1`, `fullyParallel: false`, test timeout 240 s; headed unless `CI` or `HEADLESS=true`; `slowMo` = `SLOW_MO` env var, default **700 ms** (keep it slow).
+Config facts (`playwright.config.ts`): one project per menu folder (`setup`, `exam-preparation`, `results`, `reports`, `full-flow`) plus `smoke`, `ui-chromium/firefox/webkit`; `workers: 1`, `fullyParallel: false`, test timeout 240 s (20 min with full classes); headed unless `CI` or `HEADLESS=true`; `slowMo` = `SLOW_MO` env var, default **700 ms** (keep it slow).
 
 **Verify-path check.** After a module passes the first time, run it **a second time**: every ensure annotation must now say `verified`. To print the annotations (global setup writes a log line to stdout, so the JSON reporter needs a file):
 
@@ -264,9 +264,9 @@ Exam Preparation (`tests/exam-preparation`):
 | 08 | Seating Plans & Reports | done (9; halls-too-small fails on purpose: EP-09-R5, section 9; uses a temporary hall "Hall TMP SEAT", deleted afterwards) |
 | 09 | Practical Exam Schedules | done (14; temporary sittings only, semester 7 ECE lab. 4 fail on purpose in a separate non-serial group: the remove prompt opens behind the dialog, and EP-10-R5 Sunday / holiday / written-paper clash, section 9) |
 | 10 | Duty Allotments & Claims | done (13; temporary duties only; sets four remuneration rates on Institution Settings and puts them back. The cross-cycle duty test fails on purpose: EP-11-R1, section 9) |
-| 11 | Internal Test Attendance | done (17; the elective sheet test fails on purpose: EP-12-R2, section 9) |
+| 11 | Internal Test Attendance | done (17; the elective sheet test and, once a lateral entrant has joined, the semester 1 CSE sheet test fail on purpose: EP-12-R2, section 9; both sit in a group of their own so they do not stop the rest) |
 | 12 | End Semester Attendance | done (8) |
-| 13 | Dummy Numbering | done (9) |
+| 13 | Dummy Numbering | done (11; Sequence shuffle is refused for a small class and checked run by run for a full one) |
 | 14 | Internal Marks Processing | done (10; the published-mark test fails on purpose: EP-15-R7, section 9; the no-roll test skips while every cycle offered has a roll) |
 
 Results (`tests/results`):
@@ -286,7 +286,7 @@ Reports (`tests/reports`):
 | --- | --- | --- |
 | 01 | Student Strength Abstract | done (5) |
 
-**Full classes, 100 students per department: setup and exams 1–8 all pass (2026-12-29, all four batches, freshly reset scratch DB, app main 5d09268).** Headed, no slowMo: setup 2.5 min, the exams 9.6, 10.9, 19.9, 20, 27.5, 27.1, 45.7 (another run shared the PC) and 28.9 min. Checked in the database after every exam: 801 students, 24,912 papers, and every mark, result, arrear, seat, dummy number and date as planned. On the way the run stopped at exams 3, 4 and 7 (twice) on timing or restart problems in the automation, all fixed (traps 16, 18, 19, and Meena's moves half recorded: `isBetweenMoves` in `StudentsPage`). **Not run with full classes:** the supplementary exam and graduation (section 9), a second run (verify path), and the module specs apart from Setup 01, 02, 04, 07 and 09.
+**Full classes, 100 students per department: setup and exams 1–8 all pass (2026-12-29, all four batches, freshly reset scratch DB, app main 5d09268).** Headed, no slowMo: setup 2.5 min, the exams 9.6, 10.9, 19.9, 20, 27.5, 27.1, 45.7 (another run shared the PC) and 28.9 min. Checked in the database after every exam: 801 students, 24,912 papers, and every mark, result, arrear, seat, dummy number and date as planned. On the way the run stopped at exams 3, 4 and 7 (twice) on timing or restart problems in the automation, all fixed (traps 16, 18, 19, and Meena's moves half recorded: `isBetweenMoves` in `StudentsPage`). **Every module spec was then run on that database (2026-12-29):** Setup 283 tests with Results and Reports, no failure; Exam Preparation fails only on the known app gaps (section 9). **Not run with full classes:** the supplementary exam and graduation (section 9) and a second run of the full flow (verify path).
 
 **Dev branch `perinbaraj-dev` 0058d8b (2026-12-29, small classes):** the specs it affects (Setup 01–04, 07, 09, Exam Preparation 01, 08, 13, Results 01–03, 05) pass, 150 with only the known EP-09-R5 failure, and setup plus exams 1–2 pass from an empty database. The same specs pass on `main`, where the two tests of the new features (Neither, running text) skip themselves.
 

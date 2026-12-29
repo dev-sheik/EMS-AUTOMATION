@@ -78,20 +78,6 @@ test.describe('Internal Test Attendance (EP-12)', () => {
     });
   }
 
-  for (const branch of ['CSE', 'ECE'] as const) {
-    test(`semester ${SEMESTER} ${branch}: a regular paper's sheet lists exactly the branch's students of that semester, in register-number order`, async ({ sharedPage }, testInfo) => {
-      testInfo.annotations.push({ type: 'rule', description: 'EP-12-R2' });
-      const line = lines.find((l) => l.entry.branch === branch) as TestAttendanceLine;
-      const writers = testWriters(line.entry.subject, SEMESTER);
-      const att = new InternalTestAttendancePage(sharedPage);
-      await att.openTest(SEMESTER, CIA1);
-      await expect(att.paperRow(line.entry.subject.code).getByRole('cell').nth(3)).toHaveText(String(writers.length));
-      await att.choosePaper(line);
-      expect(await att.sheetRegisterNos()).toEqual(writers.map((w) => w.registerNo));
-      for (const w of writers) await expect(att.studentRow(w.registerNo)).toContainText(w.student.name);
-    });
-  }
-
   test('a sheet never saved shows every student present, with the "not taken yet" note and "–" counts', async ({ sharedPage }, testInfo) => {
     testInfo.annotations.push({ type: 'rule', description: 'EP-12-R3' });
     // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
@@ -153,7 +139,8 @@ test.describe('Internal Test Attendance (EP-12)', () => {
     await expect(att.status).toHaveText('EDITING');
     await expect(att.saveButton).toBeEnabled();
     await expect(att.cancelButton).toBeEnabled();
-    await expect(att.abstract).toContainText(`Present: ${plainA.registered - 1} · Absent: 1`);
+    // Counted from the sheet: the app also lists who joined the class later (EP-12-R2, checked in the group below).
+    await expect(att.abstract).toContainText(`Present: ${(await att.presentBoxes.count()) - 1} · Absent: 1`);
 
     await att.cancelButton.click();
     await expect(att.presentBox(student.registerNo)).toBeChecked();
@@ -196,8 +183,28 @@ test.describe('Internal Test Attendance (EP-12)', () => {
       await att.putBack(SEMESTER, CIA1, plainA);
     }
   });
+});
 
-  // Last on purpose: it fails until the app follows EP-12-R2 (a known app gap), and a failure stops the serial tests after it.
+/**
+ * EP-12-R2 is not followed by the app yet (CLAUDE.md, section 9): an elective's sheet lists the whole branch, and a past
+ * sheet lists today's class, so semester 1's holds the student who joined in semester 3. A group of its own, not serial,
+ * so these failures do not stop the other tests.
+ */
+test.describe('Internal Test Attendance (EP-12): who is on the sheet', () => {
+  for (const branch of ['CSE', 'ECE'] as const) {
+    test(`semester ${SEMESTER} ${branch}: a regular paper's sheet lists exactly the branch's students of that semester, in register-number order`, async ({ sharedPage }, testInfo) => {
+      testInfo.annotations.push({ type: 'rule', description: 'EP-12-R2' });
+      const line = lines.find((l) => l.entry.branch === branch) as TestAttendanceLine;
+      const writers = testWriters(line.entry.subject, SEMESTER);
+      const att = new InternalTestAttendancePage(sharedPage);
+      await att.openTest(SEMESTER, CIA1);
+      await expect(att.paperRow(line.entry.subject.code).getByRole('cell').nth(3)).toHaveText(String(writers.length));
+      await att.choosePaper(line);
+      expect(await att.sheetRegisterNos()).toEqual(writers.map((w) => w.registerNo));
+      for (const w of writers) await expect(att.studentRow(w.registerNo)).toContainText(w.student.name);
+    });
+  }
+
   test(`semester ${ELECTIVE_SEMESTER}: an elective's sheet lists only the students who chose it (nobody chose one in this batch)`, async ({ sharedPage }, testInfo) => {
     testInfo.annotations.push({ type: 'rule', description: 'EP-12-R2' });
     const elective = firstWrittenElective('CSE', ELECTIVE_SEMESTER);

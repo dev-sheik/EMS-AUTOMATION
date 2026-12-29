@@ -27,6 +27,9 @@ const [first, second] = plans as [DummyPaperPlan, DummyPaperPlan];
 const last = plans.at(-1) as DummyPaperPlan;
 const refs = bundleRefsInExamOrder(cycle, plans.map((p) => p.qpCode));
 const students = first.numbers.length;
+/** Sequence shuffle gives each ten students a run of ten consecutive numbers; it needs two full runs to mix. */
+const RUN = 10;
+const canMixRuns = students >= 2 * RUN;
 const firstFrom = first.fromNo as number;
 /** The written papers' exam dates; laboratories and projects have none. */
 const dates = [...new Set(plans.map((p) => p.paper.timetable?.examDate ?? ''))].filter((d) => d !== '').sort();
@@ -91,7 +94,7 @@ test.describe(`Dummy Numbering (EP-14), batch ${BATCH_YEAR}, semester ${SEMESTER
     await expect(dn.papersPanel.getByText(ATTENDANCE_TEXT.noMatch, { exact: true })).toBeVisible();
   });
 
-  test('numbering is refused without a start, with a range too small, overlapping another paper, or a sequence shuffle of too few students; nothing is saved', async ({ sharedPage }) => {
+  test('numbering is refused without a start, with a range too small or overlapping another paper; nothing is saved', async ({ sharedPage }) => {
     const dn = new DummyNumberingPage(sharedPage);
     await dn.openSemester(SEMESTER);
     await dn.choosePaper(first.qpCode);
@@ -112,15 +115,47 @@ test.describe(`Dummy Numbering (EP-14), batch ${BATCH_YEAR}, semester ${SEMESTER
       DUMMY_TEXT.overlap(second.fromNo as number, (second.fromNo as number) + students - 1, { fromNo: second.fromNo as number, toNo: second.toNo as number, qpCode: second.qpCode }),
     );
 
-    await dn.fromInput.fill(String(firstFrom));
-    await dn.sequenceButton.click();
-    await dn.expectRefusal(DUMMY_TEXT.sequence(students));
-
     // None of these made a preview: the saved numbers stand.
     await expect(dn.status).toHaveCount(0);
     await expect(dn.saveButton).toBeDisabled();
     await dn.openSemester(SEMESTER);
     await dn.expectPaperRow(first, cycle, true, refs.get(first.qpCode));
+    await dn.choosePaper(first.qpCode);
+    await dn.expectNumbers(first);
+  });
+
+  test('a sequence shuffle of too few students for two runs of ten is refused', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'EP-14-R3' });
+    // eslint-disable-next-line playwright/no-skipped-test -- depends on the class size, not a disabled test
+    test.skip(canMixRuns, `${students} students are enough for a sequence shuffle; the next test covers it`);
+    const dn = new DummyNumberingPage(sharedPage);
+    await dn.openSemester(SEMESTER);
+    await dn.choosePaper(first.qpCode);
+    await dn.sequenceButton.click();
+    await dn.expectRefusal(DUMMY_TEXT.sequence(students));
+    await expect(dn.saveButton).toBeDisabled();
+  });
+
+  test('a sequence shuffle gives every ten students ten consecutive numbers with the runs mixed, and is dropped unless saved', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'EP-14-R3' });
+    // eslint-disable-next-line playwright/no-skipped-test -- depends on the class size, not a disabled test
+    test.skip(!canMixRuns, `${students} students are too few for a sequence shuffle; the test before covers it`);
+    const dn = new DummyNumberingPage(sharedPage);
+    await dn.openSemester(SEMESTER);
+    await dn.choosePaper(first.qpCode);
+    await dn.assign(dn.sequenceButton, true);
+    await expect(dn.status).toHaveText('EDITING');
+
+    const planned = first.numbers.map((n) => n.dummyNo);
+    const shown = await dn.shownNumbers();
+    const dealt = first.numbers.map((n) => Number(shown.get(n.registerNo)));
+    expect([...dealt].sort((a, b) => a - b), 'the same numbers, each given once').toEqual(planned);
+    expect(dealt, 'not the ordered numbers').not.toEqual(planned);
+    const fullRuns = Math.floor(students / RUN) * RUN;
+    const inRuns = dealt.map((no, i) => (i < fullRuns ? (dealt[i - (i % RUN)] as number) + (i % RUN) : (planned[i] as number)));
+    expect(dealt, 'ten consecutive numbers for every ten students, a short last run unmoved').toEqual(inRuns);
+
+    await dn.openSemester(SEMESTER);
     await dn.choosePaper(first.qpCode);
     await dn.expectNumbers(first);
   });

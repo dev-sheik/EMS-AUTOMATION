@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { env } from './config';
+import { CLASS_SIZE, env } from './config';
 
 const isCI = !!process.env.CI;
 
@@ -15,7 +15,8 @@ export default defineConfig({
   retries: isCI ? 2 : 0,
   workers: 1,
   // Actions run at human speed (SLOW_MO), so a test needs far more time than a fast robot would.
-  timeout: 240_000,
+  // With full classes one test may check a whole exam of 800 students.
+  timeout: CLASS_SIZE > 0 ? 1_200_000 : 240_000,
   expect: { timeout: env.timeouts.expect },
 
   reporter: [
