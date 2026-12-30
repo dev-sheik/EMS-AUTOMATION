@@ -100,8 +100,21 @@ export async function capturePrintedFrame(page: Page, action: () => Promise<void
   }
 }
 
-/** For a screen that prints itself (its filters and buttons hidden on paper): the text that would be on the paper. */
-export async function capturePrintedPage(page: Page, action: () => Promise<void>): Promise<string> {
+/** What a screen that prints itself puts on paper. */
+export interface PrintedPage {
+  /** Everything readable, as one line. What stands in a box or drop-down is not in it: see `tables`. */
+  text: string;
+  /** Each table, heading row first: the text of every cell on paper, a box or drop-down by what it holds. */
+  tables: string[][][];
+  /** Panels whose content does not fit: on paper nobody can scroll, so the rest of it would be missing. */
+  cutOff: string[];
+}
+
+/** The part of an A4 page (landscape) inside the app's 12 mm margins, in pixels. */
+const PAPER_WIDTH = 1032;
+
+/** For a screen that prints itself (its filters and buttons hidden on paper): what would be on the paper. */
+export async function capturePrintedPage(page: Page, action: () => Promise<void>): Promise<PrintedPage> {
   await page.evaluate(() => {
     const w = window as unknown as { emsPrints: number };
     w.emsPrints = 0;
@@ -109,10 +122,33 @@ export async function capturePrintedPage(page: Page, action: () => Promise<void>
   });
   await action();
   await expect.poll(() => page.evaluate(() => (window as unknown as { emsPrints: number }).emsPrints), { message: 'the page must be sent to the printer' }).toBe(1);
+  const screenSize = page.viewportSize();
   await page.emulateMedia({ media: 'print' });
+  if (screenSize) await page.setViewportSize({ width: PAPER_WIDTH, height: screenSize.height });
   try {
-    return (await page.locator('body').innerText()).replace(/\s+/g, ' ');
+    return await page.evaluate(() => {
+      const onPaper = (e: Element) => e.getClientRects().length > 0;
+      const read = (node: Node): string => {
+        if (node instanceof HTMLInputElement) return node.type === 'checkbox' || node.type === 'radio' ? '' : node.value;
+        if (node instanceof HTMLSelectElement) return node.selectedOptions[0]?.text ?? '';
+        if (node instanceof Element && !onPaper(node)) return '';
+        return node.nodeType === Node.TEXT_NODE ? (node.textContent ?? '') : [...node.childNodes].map(read).join(' ');
+      };
+      const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
+      return {
+        text: tidy(document.body.innerText),
+        tables: [...document.querySelectorAll('table')].filter(onPaper).map((t) => [...t.rows].filter(onPaper).map((r) => [...r.cells].filter(onPaper).map((c) => tidy(read(c))))),
+        cutOff: [...document.querySelectorAll('main, main section, main div')]
+          .filter(onPaper)
+          .filter((e) => {
+            const { overflowX, overflowY } = getComputedStyle(e);
+            return (overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1) || (overflowY !== 'visible' && e.scrollHeight > e.clientHeight + 1);
+          })
+          .map((e) => `${tidy(e.textContent ?? '').slice(0, 60)}: ${e.scrollWidth} x ${e.scrollHeight} in ${e.clientWidth} x ${e.clientHeight}`),
+      };
+    });
   } finally {
     await page.emulateMedia({ media: null });
+    if (screenSize) await page.setViewportSize(screenSize);
   }
 }

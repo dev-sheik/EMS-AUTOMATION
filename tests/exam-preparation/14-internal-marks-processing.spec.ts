@@ -16,6 +16,8 @@ import {
   unregisteredCells,
 } from '../../test-data/exam-preparation/internal-tests.data';
 import { onceConfirm } from '../../utils/confirm';
+import { currentBatchSemester } from '../../utils/flow/batchSemester';
+import { capturePrintedPage } from '../../utils/print';
 
 /**
  * Internal Marks Processing (EP-15), against the owner's confirmed rules (2026-12-24):
@@ -164,6 +166,36 @@ test.describe('Internal Marks Processing (EP-15)', () => {
       ['Register no', 'Name', ...columns.map((s) => INTERNAL_MARKS_TEXT.blankHeading(s))],
       ...internalMarkStudents('ECE', SEMESTER).map((s) => [s.registerNo, s.student.name, ...empty]),
     ]);
+  });
+
+  test('Print PDF prints every student with every mark, the subjects with their maximum, and nothing cut off, even in the exam with the most subjects', async ({ sharedPage }) => {
+    const held = Array.from({ length: (await currentBatchSemester(sharedPage)) ?? SEMESTER }, (_, i) => i + 1);
+    const widest = held.reduce((most, n) => (internalMarkColumns('CSE', n).length > internalMarkColumns('CSE', most).length ? n : most));
+    const columns = internalMarkColumns('CSE', widest);
+    const marks = new Map(internalMarkCells('CSE', widest).map((c) => [`${c.registerNo} ${c.subject.code}`, String(c.mark)]));
+
+    const im = new InternalMarksProcessingPage(sharedPage);
+    await im.openGrid(widest, 'CSE');
+    const printed = await capturePrintedPage(sharedPage, () => im.printButton.click());
+    expect(printed.tables).toHaveLength(1);
+    const [headings, ...rows] = printed.tables[0] as string[][];
+    expect(headings).toEqual(['S.No', 'Register No.', 'Name', ...columns.map((s) => `${s.code} max ${s.internalMax}`)]);
+    // A subject the student is not registered for stays empty.
+    expect(rows).toEqual(internalMarkStudents('CSE', widest).map((s, i) => [String(i + 1), s.registerNo, s.student.name, ...columns.map((c) => marks.get(`${s.registerNo} ${c.code}`) ?? '')]));
+    expect(printed.cutOff, 'panels cut off on paper').toEqual([]);
+    for (const button of ['Export Blank', 'Import Excel', 'Programme / branch']) expect(printed.text, `"${button}" is not printed`).not.toContain(button);
+  });
+
+  test('Print PDF of one section prints that section\'s students only', async ({ sharedPage }) => {
+    const im = new InternalMarksProcessingPage(sharedPage);
+    const students = internalMarkStudents('ECE', SEMESTER);
+    const section = students.at(-1)?.student.section as string;
+    const own = students.filter((s) => s.student.section === section);
+    await im.openGrid(SEMESTER, 'ECE');
+    await im.sectionSelect.selectOption(section);
+    await expect(im.grid.locator('tbody > tr')).toHaveCount(own.length);
+    const printed = await capturePrintedPage(sharedPage, () => im.printButton.click());
+    expect(printed.tables[0]?.slice(1).map((r) => r.slice(0, 3))).toEqual(own.map((s, i) => [String(i + 1), s.registerNo, s.student.name]));
   });
 
   test('an import with one wrong row is reported when checked and saves nothing, not even its good rows', async ({ sharedPage }, testInfo) => {

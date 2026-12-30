@@ -5,6 +5,7 @@ import {
   arrearPapersOf,
   batchSemester,
   cycleOfSemester,
+  cycleOptionLabel,
   daysApart,
   examDayNumber,
   examStartDate,
@@ -24,6 +25,8 @@ import { ensureQpCodes } from '../../utils/ensure/ensureQpCodes';
 import { currentBatchSemester } from '../../utils/flow/batchSemester';
 import { onceConfirm } from '../../utils/confirm';
 import { readAllCellText } from '../../utils/excel';
+import { capturePrintedPage } from '../../utils/print';
+import { ExamTimetablePage } from '../../pages/exam-preparation/ExamTimetablePage';
 
 /**
  * Exam Timetable for semester 1 of batch 2022 (END SEMESTER NOV/DEC 2022): the date and session of every paper, as the
@@ -167,6 +170,17 @@ test.describe(`Exam Timetable (EP-07), batch ${BATCH_YEAR}, semester ${SEMESTER}
     for (const e of entries) {
       expect(cells, `${e.subject.code} in the export`).toContain(e.subject.code);
     }
+  });
+
+  test('Print prints the timetable as it is filtered: one department alone, without the filters and buttons', async ({ examTimetablePage: tt }) => {
+    await tt.openSemester(SEMESTER);
+    await tt.branchSelect.selectOption({ label: cseName });
+    await tt.subjectsSelect.selectOption('REGULAR');
+    const printed = await capturePrintedPage(tt.page, () => tt.printButton.click());
+    expect(printed.text).toContain(`Examination timetable ${cycleOptionLabel(cycle)}`);
+    expect(printed.tables).toHaveLength(1);
+    expect(printed.tables[0]?.slice(1)).toEqual(cse.map(ExamTimetablePage.printedLine));
+    for (const button of ['Generate timetable', 'Start dates', 'Clear dates', 'Export']) expect(printed.text, `"${button}" is not printed`).not.toContain(button);
   });
 
   test('Clear dates asks first and clears only the papers ticked; Cancel brings the dates back', async ({ examTimetablePage: tt }) => {
@@ -391,5 +405,17 @@ test.describe('Exam Timetable (EP-07): an exam with several batches and arrears'
     expect(rows.map((r) => r[0]?.slice(0, 10))).toEqual(dates.map(shortDate));
     const column = { FORENOON: 1, AFTERNOON: 2 } as const;
     for (const e of mine) expect(rows[dates.indexOf(e.examDate)]?.[column[e.session]], `${e.subject.code} on ${e.examDate}`).toContain(studentPaperText(e));
+  });
+
+  test('the printed timetable of an exam every batch writes has each paper once with its students, code, date and session, arrears in a list of their own, and nothing cut off', async ({ examTimetablePage: tt }) => {
+    await tt.openSemester(exam);
+    const printed = await capturePrintedPage(tt.page, () => tt.printButton.click());
+    const papers = timetableOfSemester(exam).filter((e) => e.written);
+    const lines = (arrear: boolean) => papers.filter((e) => e.arrear === arrear).map((e) => ExamTimetablePage.printedLine(e).join(' | ')).sort();
+    const [current = [], arrears = []] = printed.tables.map((t) => t.slice(1).map((r) => r.join(' | ')).sort());
+    expect(printed.text).toContain(`Examination timetable ${cycleOptionLabel(cycleOfSemester(exam))}`);
+    expect(current).toEqual(lines(false));
+    expect(arrears).toEqual(lines(true));
+    expect(printed.cutOff, 'panels cut off on paper').toEqual([]);
   });
 });

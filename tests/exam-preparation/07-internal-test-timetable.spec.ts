@@ -219,7 +219,8 @@ test.describe(`Internal Test Timetable (EP-08), batch ${BATCH_YEAR}, semester ${
   test('the printed timetable has the test\'s heading and every paper with its date, without the screen\'s buttons', async ({ sharedPage }) => {
     const tt = new InternalTestTimetablePage(sharedPage);
     await tt.openTest(SEMESTER, CIA1);
-    const printed = await capturePrintedPage(sharedPage, () => tt.printButton.click());
+    const { text: printed, cutOff } = await capturePrintedPage(sharedPage, () => tt.printButton.click());
+    expect(cutOff, 'panels cut off on paper').toEqual([]);
     expect(printed).toContain(`${CIA1.name} timetable · ${cycle.name} · batch ${BATCH_YEAR} · semester ${SEMESTER}`);
     for (const e of cia1) {
       expect(printed, `${e.subject.code} on paper`).toContain(e.subject.code);

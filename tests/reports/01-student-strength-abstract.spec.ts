@@ -85,7 +85,8 @@ test.describe(`Student Strength Abstract (RP-01), batch ${BATCH_YEAR}`, () => {
     const report = new StudentStrengthAbstractPage(sharedPage);
     await report.openCycle(cycleOfSemester(at));
     const { total } = await report.readCounts();
-    const printed = await capturePrintedPage(sharedPage, () => report.pdfButton.click());
+    const { text: printed, cutOff } = await capturePrintedPage(sharedPage, () => report.pdfButton.click());
+    expect(cutOff, 'panels cut off on paper').toEqual([]);
     for (const line of expectedStrengthOf(at)) expect(printed, `${line.branchName} ${line.batchYear}`).toMatch(new RegExp(`${line.branchName} ${line.batchYear} ${line.male} ${line.female} (\\d+ )?${line.total}\\b`));
     expect(printed).toContain(`Total ${total.join(' ')}`);
     expect(printed).not.toContain('Excel');

@@ -259,7 +259,7 @@ Exam Preparation (`tests/exam-preparation`):
 | 03 | Question Paper Code Assignment | done (9, with Auto-generate) |
 | 04 | Question Paper Setting / Receipts | done (14; the duplicate reference number test fails on purpose: wrong message, EP-05-R5, section 9) |
 | 05 | Examiner Appointments | done (12, with the printed letter; the duplicate reference number test fails on purpose: wrong message, section 9) |
-| 06 | Exam Timetable | done (19; the generated timetable's rules, clash check and a student's own timetable, all left unsaved) |
+| 06 | Exam Timetable | done (21, with the printed timetable; the generated timetable's rules, clash check and a student's own timetable, all left unsaved) |
 | 07 | Internal Test Timetable | done (12) |
 | 08 | Seating Plans & Reports | done (14, with patterns, shuffle and the three printed reports; halls-too-small fails on purpose: EP-09-R5, section 9; uses a temporary hall "Hall TMP SEAT", deleted afterwards) |
 | 09 | Practical Exam Schedules | done (15, with the cover sheet and Excel report; temporary sittings only, semester 7 ECE lab. 4 fail on purpose in a separate non-serial group: the remove prompt opens behind the dialog, and EP-10-R5 Sunday / holiday / written-paper clash, section 9) |
@@ -267,7 +267,7 @@ Exam Preparation (`tests/exam-preparation`):
 | 11 | Internal Test Attendance | done (18, with the report, Excel file and booklet labels; the elective sheet test and, once a lateral entrant has joined, the semester 1 CSE sheet test fail on purpose: EP-12-R2, section 9; both sit in a group of their own so they do not stop the rest) |
 | 12 | End Semester Attendance | done (10, with the printed report and the list of absentees) |
 | 13 | Dummy Numbering | done (13, with stickers and book reference slips; Sequence shuffle is refused for a small class and checked run by run for a full one) |
-| 14 | Internal Marks Processing | done (10; the published-mark test fails on purpose: EP-15-R7, section 9; the no-roll test skips while every cycle offered has a roll) |
+| 14 | Internal Marks Processing | done (12, with the printed list; the published-mark test fails on purpose: EP-15-R7, section 9; the no-roll test skips while every cycle offered has a roll) |
 | 15 | Question Paper Template | done (9; edits only on a temporary paper: a copy of CS1001 with the Q.P. code QPTEMPLATE1, removed again; its rules EP-16 are still DRAFT) |
 
 Results (`tests/results`):
@@ -277,7 +277,7 @@ Results (`tests/results`):
 | 01 | Theory Mark Entry (by dummy number) | done (9, with the printed statements; unlocks the supplementary sheet with a reason to try the refusals, then uploads the same marks again: owner's choice 2026-12-24) |
 | 02 | Practical Mark Entry (by register number) | done (5, with the printed statement and attendance sheet, read-only: every practical sheet is published, so the open-sheet refusals RS-06-R3/R6 wait for an unpublished practical sheet) |
 | 03 | Final Mark Review (consolidated) | done (6, with the exported mark sheet; the supplementary test fails on purpose: internal mark not carried, section 9) |
-| 04 | Moderation | done (12; Run previews only: every semester against the plan, a larger allowance / per-subject cap, arrears and absentees never eligible, published semesters locked) |
+| 04 | Moderation | done (13, with the printed run; Run previews only: every semester against the plan, a larger allowance / per-subject cap, arrears and absentees never eligible, published semesters locked) |
 | 05 | Individual Mark Entry | done (5; lookups by register / admission / roll number, the shared-roll refusal, registered subjects only, published cycle locked. Saving a correction waits for an unpublished, finalized cycle) |
 | 06 | Consolidated Grade Sheet | done (10, with which signatures are printed) |
 
@@ -303,9 +303,9 @@ Full flow (`tests/full-flow/full-flow.spec.ts`): runs the whole Setup chain, the
 
 **Print, Excel and template tests (2026-12-30, full classes, two copies of the database after exam 8, app main 5d09268):** every spec that got new tests was run in full, headed. Only the known app gaps (section 9) fail, and both copies' exam data stayed the same as the original's. To try one of these tests alone with `-g`: the duty Export test needs the tests before it (they allot its duties). Two browsers at once is the limit on a PC with 16 GB of memory.
 
-**Printouts are checked without the print dialog** (it blocks a headed run): `utils/print.ts` swaps the browser's print for a stand-in and returns what would be on paper (`capturePrint` its text, `capturePrintedSheets` sheet by sheet, `capturePrintedFrame` for Holidays, `capturePrintedPage` for a screen that prints itself). Downloaded Excel files are read with `readSheetRows` (`utils/excel.ts`).
+**Printouts are checked without the print dialog** (it blocks a headed run): `utils/print.ts` swaps the browser's print for a stand-in and returns what would be on paper (`capturePrint` its text, `capturePrintedSheets` sheet by sheet, `capturePrintedFrame` for Holidays, `capturePrintedPage` for a screen that prints itself: its text, its tables with what stands in the boxes, and `cutOff`, the panels that do not fit an A4 page). Downloaded Excel files are read with `readSheetRows` (`utils/excel.ts`).
 
-Not covered yet, to pick up later: Print / Print duplicate on the Consolidated Grade Sheet (each print is entered in the issue register for good, so ask the owner first); the Print buttons of Exam Timetable, Internal Marks Processing and Moderation; Use existing on Question Paper Setting; handling staff of a subject (the app has the section switched off).
+Not covered yet, to pick up later: Print / Print duplicate on the Consolidated Grade Sheet (each print is entered in the issue register for good, so ask the owner first); Use existing on Question Paper Setting; handling staff of a subject (the app has the section switched off).
 
 **Pictures in tests** are made by `utils/picture.ts` (a plain one, a photo-like one over 1 MB, a damaged one), so no picture files are kept in the repo. Signatures and their print switches are put back after each test (`readSignatures` / `restoreSignatures`).
 
@@ -330,6 +330,7 @@ Not covered yet, to pick up later: Print / Print duplicate on the Consolidated G
 - (2026-12-26, main 5d09268) **Exam Timetable: papers of a batch that is not writing them.** `exam-schedule.service.ts` takes subjects "offered in the cycle's year" (`academicYear: cycle.year`, a batch year), the same mix-up as trap 12. So the newest batch's later semesters get the Q.P. codes and dates too. Hidden on the screen, but the exported Excel has them as extra lines with 0 students (11 of 33 for exam 3, 12 of 38 for exam 4), and End Semester Attendance and Dummy Numbering show "(+1)" after the subject (`paperNameText` checks the name only).
 - (2026-12-26, main 5d09268) **Internal Test Attendance: past sheets change when students move** (EP-12-R2). A sheet lists the class as it is today, not who wrote the test: after exam 8, 66 of the 404 saved sheets show other students. Vasanth Kumar (joined in semester 3) is on semester 1's sheets as present; Manoj Prabhu (now with batch 2024) is missing from batch 2023's and shown as present on batch 2024's. Checked through the screen's own call; the saved attendance is still stored, but Save would replace it (dev code).
 - (2026-12-24, seen in the code only, not tried) **Programmes & Branches: Delete takes a batch away unchecked** (SU-01-R9, trap 15).
+- (2026-12-30, main 5d09268) **Printed lists without a title:** Internal Marks Processing prints no title at all (no exam, batch or department), and Moderation prints the batch and semester but not the exam. Asked in the business-logic app (EP-15-Q4, RS-01-Q3); no test asserts it yet. Also: the printed marks list holds 10 subjects at most (the widest so far, exam 4 CSE with its arrears, just fits); by the measured widths an 11th would be cut off at the paper's edge without a warning (worked out, not seen).
 - (2026-12-24) **Nominal Roll: past rolls out of reach.** "For the exam held" lists the batches' years plus the current cycle's year (2022 and 2025 here), so the saved 2023 and 2024 rolls cannot be opened once the batch has moved on. `ensureNominalRoll` (and `ensureInternalMarks`, which calls it) therefore fails for semesters 3-6 on a finished database. Breaks EP-01-R7 (confirmed by the owner: past rolls stay viewable). The Nominal Roll spec asserts it for every past semester; semesters 3-6 fail until fixed.
 
 ## 10. When you finish a piece of work

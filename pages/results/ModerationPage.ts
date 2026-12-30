@@ -8,6 +8,21 @@ import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const num = (n: number | null) => (n === null ? '–' : String(n));
 
+/** An analysis table's rows as shown and printed. */
+export const analysisRows = (lines: AnalysisLine[]): string[][] =>
+  lines.map((l, i) => [String(i + 1), l.label, String(l.registered), String(l.passedBefore), String(l.passPercentBefore), String(l.passedAfter), String(l.totalAfter), String(l.passPercentAfter)]);
+
+/** The eligible students' rows as shown and printed (the tick boxes come after them, on screen only). */
+export const eligibleRows = (rows: ModerationLine[], applied = 0): string[][] =>
+  rows.map((r, i) => {
+    const l = r.line;
+    const s = l.subject;
+    return [
+      String(i + 1), r.branchName, l.registerNo, String(s.semester), s.code, num(s.credits), num(s.internalMax), num(s.internalMin), num(l.cia),
+      num(s.externalMax), num(s.externalMin), num(l.val === 'AB' ? null : l.val), num(s.totalMin), num(l.total), String(r.required), applied > 0 ? `+${applied}` : '',
+    ];
+  });
+
 /**
  * Moderation (RS-01): who fails exactly one subject of a semester by no more than the allowed marks. Run shows the
  * eligible students and the analysis without saving; Update adds the marks to the ticked rows as one run; Reverse
@@ -132,9 +147,7 @@ export class ModerationPage extends BasePage {
     const rows = table.getByRole('row').filter({ has: this.page.getByRole('cell') });
     await expect(rows).toHaveCount(lines.length);
     const cells = await rows.evaluateAll((rs) => rs.map((r) => Array.from(r.querySelectorAll('td')).map((td) => (td.textContent ?? '').trim())));
-    expect(cells).toEqual(
-      lines.map((l, i) => [String(i + 1), l.label, String(l.registered), String(l.passedBefore), String(l.passPercentBefore), String(l.passedAfter), String(l.totalAfter), String(l.passPercentAfter)]),
-    );
+    expect(cells).toEqual(analysisRows(lines));
   }
 
   /** The eligible rows: programme, register number, semester, subject, credits, maxima, marks, REQ. and Applied. */
@@ -147,16 +160,7 @@ export class ModerationPage extends BasePage {
     const body = this.eligibleTable.getByRole('row').filter({ has: this.page.getByRole('cell') });
     await expect(body).toHaveCount(rows.length);
     const cells = await body.evaluateAll((rs) => rs.map((r) => Array.from(r.querySelectorAll('td')).slice(0, 16).map((td) => (td.textContent ?? '').trim())));
-    expect(cells).toEqual(
-      rows.map((r, i) => {
-        const l = r.line;
-        const s = l.subject;
-        return [
-          String(i + 1), r.branchName, l.registerNo, String(s.semester), s.code, num(s.credits), num(s.internalMax), num(s.internalMin), num(l.cia),
-          num(s.externalMax), num(s.externalMin), num(l.val === 'AB' ? null : l.val), num(s.totalMin), num(l.total), String(r.required), applied > 0 ? `+${applied}` : '',
-        ];
-      }),
-    );
+    expect(cells).toEqual(eligibleRows(rows, applied));
   }
 
   /** Everything Run shows against the plan. */

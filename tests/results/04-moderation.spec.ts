@@ -1,9 +1,11 @@
 import { test, expect } from '../../fixtures/auth.fixture';
-import { ModerationPage } from '../../pages/results/ModerationPage';
+import { ModerationPage, analysisRows, eligibleRows } from '../../pages/results/ModerationPage';
+import { BATCH_YEAR } from '../../config';
 import { SEMESTERS, cycleOfSemester } from '../../test-data';
 import { cycleOptionLabel } from '../../test-data/exam-preparation/exam-applications.data';
 import { plannedOutcome } from '../../test-data/results/marks-plan.data';
 import { DEFAULT_ALLOWANCE, MAX_ALLOWANCE, MODERATION_TEXT, type ModerationLine, allowanceToModerate, expectedModeration } from '../../test-data/results/moderation.data';
+import { capturePrintedPage } from '../../utils/print';
 
 /**
  * Moderation (RS-01), against the college's policy as the owner confirmed it (2026-12-24):
@@ -82,5 +84,26 @@ test.describe('Moderation (RS-01)', () => {
     await expect(mod.rowTick(firstFailure.row)).toBeChecked();
     await expect(mod.updateButton).toBeDisabled();
     await expect(mod.reverseButton).toBeDisabled();
+  });
+
+  test('PDF prints the run for the board: batch and semester, the totals, the eligible students with their marks and both analyses, without tick boxes or buttons', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'RS-01-R8' });
+    const mod = new ModerationPage(sharedPage);
+    const { allowance } = firstFailure;
+    const expected = expectedModeration(1, allowance);
+    await mod.runSemester(1, allowance);
+    const printed = await capturePrintedPage(sharedPage, () => mod.pdfButton.click());
+
+    const { summary: s } = expected;
+    expect(printed.text).toContain(`Moderation marks eligibility · batch ${BATCH_YEAR} · semester 1`);
+    expect(printed.text).toContain(`Total registered ${s.registered} Passed ${s.passedBefore} Pass % ${s.passPercentBefore} Beneficiary ${s.passedAfter} After moderation ${s.totalAfter} (${s.passPercentAfter}%)`);
+    const [eligible, course, subject] = printed.tables;
+    expect(printed.tables).toHaveLength(3);
+    expect(eligible?.[0]?.slice(-2), 'the Selection column stays off the paper').toEqual(['REQ.', 'Applied']);
+    expect(eligible?.slice(1)).toEqual(eligibleRows(expected.rows));
+    expect(course?.slice(1)).toEqual(analysisRows(expected.course));
+    expect(subject?.slice(1)).toEqual(analysisRows(expected.subject));
+    expect(printed.cutOff, 'panels cut off on paper').toEqual([]);
+    for (const button of ['Reverse', 'Marks allowed per semester', MODERATION_TEXT.published]) expect(printed.text, `"${button}" is not printed`).not.toContain(button);
   });
 });

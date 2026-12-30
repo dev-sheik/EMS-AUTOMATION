@@ -45,6 +45,7 @@ export class ExamTimetablePage extends BasePage {
   readonly saveButton: Locator;
   readonly cancelButton: Locator;
   readonly exportButton: Locator;
+  readonly printButton: Locator;
   readonly abstractButton: Locator;
 
   readonly generateButton: Locator;
@@ -80,6 +81,7 @@ export class ExamTimetablePage extends BasePage {
     this.saveButton = page.getByRole('button', { name: 'Save', exact: true });
     this.cancelButton = page.getByRole('button', { name: 'Cancel', exact: true });
     this.exportButton = page.getByRole('button', { name: 'Export', exact: true });
+    this.printButton = page.getByRole('button', { name: 'Print', exact: true });
     this.abstractButton = page.getByRole('button', { name: 'Abstract', exact: true });
 
     this.generateButton = page.getByRole('button', { name: 'Generate timetable' });
@@ -202,6 +204,11 @@ export class ExamTimetablePage extends BasePage {
       }
     }
     return lines;
+  }
+
+  /** A paper's line as it is printed: tick box, sem, code, name, students, Q.P. code, date with its weekday, session. */
+  static printedLine(e: TimetableEntry): string[] {
+    return ['', String(e.subject.semester), e.subject.code, e.subject.name, String(e.writers), e.qpCode, `${e.examDate} ${weekday(e.examDate)}`, e.session === 'FORENOON' ? 'FN' : 'AN'];
   }
 
   /* ---------- day order and clash check ---------- */
