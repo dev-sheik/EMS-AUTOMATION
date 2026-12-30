@@ -1,6 +1,6 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
-import { ROLL_OPTIONS, cycleOfSemester, electives, expectedRoll, regularSubjects, rupees } from '../../test-data';
+import { ROLL_OPTIONS, batchKey, cycleOfSemester, electives, expectedRoll, regularSubjects, rupees } from '../../test-data';
 import { ensureNominalRollPrerequisites } from '../../utils/ensure/ensureNominalRoll';
 import { currentBatchSemester } from '../../utils/flow/batchSemester';
 import { readAllCellText } from '../../utils/excel';
@@ -129,6 +129,138 @@ test.describe(`Nominal Roll (EP-01), batch ${BATCH_YEAR}, semester ${SEMESTER} (
     const cells = await readAllCellText(await download.path());
     for (const line of cse) expect(cells).toContain(line.registerNo);
     expect(cells.some((c) => c.replace(/,/g, '').includes(String(first.fee))), `fee ${first.fee} in Export #2`).toBe(true);
+  });
+});
+
+/**
+ * Changing a roll by hand with the Edit tools: electives are chosen by the student, so the office ticks them on. Tried on
+ * the latest semester with electives the batch has reached; every change is dropped again, so the saved roll stays as it is.
+ */
+test.describe(`Nominal Roll (EP-01), batch ${BATCH_YEAR}: changing the roll by hand`, () => {
+  test.describe.configure({ mode: 'serial' });
+
+  const ELECTIVE_SEMESTERS = [7, 6, 5];
+  let semester = 0;
+  const limit = ROLL_OPTIONS.additionalCoursesPerSemester;
+  /** The electives a student may add: those of the semester and of the earlier ones, the latest semester first. */
+  const offered = () => ELECTIVE_SEMESTERS.filter((n) => n <= semester).flatMap((n) => electives('CSE', n));
+
+  test.beforeAll(async ({ sharedPage }) => {
+    const at = (await currentBatchSemester(sharedPage)) ?? 0;
+    semester = ELECTIVE_SEMESTERS.find((n) => n <= at) ?? 0;
+    // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+    test.skip(semester === 0, `batch ${BATCH_YEAR} has not reached a semester with electives yet (current: ${at})`);
+  });
+
+  test('an elective ticked for one student adds a subject and its exam fee, and unticking takes both off again', async ({ nominalRollPage: roll }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'EP-01-R3 (DRAFT)' }, { type: 'semester', description: batchKey(BATCH_YEAR, String(semester)) });
+    const line = expectedRoll('CSE', semester)[0]!;
+    const [elective] = electives('CSE', semester) as [(typeof cse)[number]['arrears'][number]];
+    await roll.openRoll(semester, 'CSE');
+    await roll.openTool('Edit by student');
+    await roll.pickStudent(line);
+
+    // The tool lists the semester's subjects: the regular ones ticked and locked, the electives free.
+    const rows = await roll.toolRows();
+    expect(rows.slice(0, line.papers.length + electives('CSE', semester).length).map((r) => r.cells[2]).sort()).toEqual([...line.papers, ...electives('CSE', semester).map((s) => s.code)].sort());
+    for (const code of line.papers) {
+      await expect(roll.toolTick(line.student.name, code)).toBeChecked();
+      await expect(roll.toolTick(line.student.name, code)).toBeDisabled();
+    }
+
+    await roll.toolTick(line.student.name, elective.code).check();
+    await expect(roll.status).toHaveText('EDITING');
+    await roll.expectTotals(line, line.subjects + 1, line.fee + elective.examFee);
+    await expect(roll.exportGridButton, 'an unsaved roll cannot be exported').toBeDisabled();
+    await roll.toolTick(line.student.name, elective.code).uncheck();
+    await roll.expectTotals(line, line.subjects, line.fee);
+
+    await roll.discardWithLoad();
+    await roll.expectRoll('CSE', semester);
+  });
+
+  test(`a student can add at most ${limit} improvement or additional courses, from the semester or an earlier one`, async ({ nominalRollPage: roll }) => {
+    const line = expectedRoll('CSE', semester)[0]!;
+    const courses = offered();
+    await roll.openRoll(semester, 'CSE');
+    await roll.openTool('Add improvement / additional');
+    await roll.pickStudent(line);
+    await expect(roll.toolPanel).toContainText(`optional subjects up to semester ${semester}`);
+    await expect(roll.toolPanel).toContainText(`0 of ${limit} allowed`);
+    await expect.poll(async () => (await roll.toolRows()).map((r) => r.cells[2])).toEqual(courses.map((s) => s.code));
+
+    // The oldest ones first: a course of an earlier semester may be taken now.
+    const chosen = [...courses].reverse().slice(0, limit);
+    for (const [i, s] of chosen.entries()) {
+      await roll.toolTick(line.student.name, s.code).check();
+      await expect(roll.toolPanel).toContainText(`${i + 1} of ${limit} allowed`);
+    }
+    const fees = chosen.reduce((n, s) => n + s.examFee, 0);
+    await roll.expectTotals(line, line.subjects + limit, line.fee + fees);
+    for (const s of courses.filter((c) => !chosen.includes(c))) {
+      await expect(roll.toolTick(line.student.name, s.code)).toBeDisabled();
+      await expect(roll.toolPanel.getByRole('row').filter({ hasText: s.code }).getByRole('img', { name: `Up to ${limit} additional courses a semester (Options).` })).toBeVisible();
+    }
+
+    await roll.discardWithLoad();
+    await roll.expectRoll('CSE', semester);
+  });
+
+  test('"Edit by subject" registers a whole class for an elective in one go, and cannot take a regular subject off', async ({ nominalRollPage: roll }) => {
+    const lines = expectedRoll('CSE', semester);
+    const [elective] = electives('CSE', semester) as [(typeof cse)[number]['arrears'][number]];
+    await roll.openRoll(semester, 'CSE');
+    await roll.openTool('Edit by subject');
+    const optionOf = (code: string) => roll.subjectPicker.locator('option', { hasText: new RegExp(`^${code} · `) });
+    await roll.subjectPicker.selectOption((await optionOf(elective.code).getAttribute('value')) as string);
+    await expect(roll.toolPanel).toContainText(`0 of ${lines.length} students registered`);
+    await roll.toolPanel.getByRole('button', { name: 'Tick all', exact: true }).click();
+    await expect(roll.toolPanel).toContainText(`${lines.length} of ${lines.length} students registered`);
+    const before = lines.reduce((n, l) => n + l.subjects, 0);
+    await expect(roll.summary).toContainText(`${lines.length} students · ${before + lines.length} registrations`);
+    await roll.toolPanel.getByRole('button', { name: 'Untick all', exact: true }).click();
+    await expect(roll.toolPanel).toContainText(`0 of ${lines.length} students registered`);
+
+    // "Enrol regular and arrear subjects mandatorily" is on, so Untick all leaves a regular subject alone.
+    const regular = lines[0]!.papers[0]!;
+    await roll.subjectPicker.selectOption((await optionOf(regular).getAttribute('value')) as string);
+    await roll.toolPanel.getByRole('button', { name: 'Untick all', exact: true }).click();
+    await expect(roll.toolPanel).toContainText(`${lines.length} of ${lines.length} students registered`);
+
+    await roll.discardWithLoad();
+    await roll.expectRoll('CSE', semester);
+  });
+
+  test('Previous and Next walk through the class in roll order', async ({ nominalRollPage: roll }) => {
+    const lines = expectedRoll('CSE', semester);
+    const label = (i: number) => `${lines[i]!.registerNo} · ${lines[i]!.student.name}`;
+    await roll.openRoll(semester, 'CSE');
+    await roll.openTool('Edit by student');
+    await roll.pickStudent(lines[0]!);
+    const shown = roll.studentPicker.locator('option:checked');
+    const previous = roll.toolPanel.getByRole('button', { name: 'Previous student' });
+    const next = roll.toolPanel.getByRole('button', { name: 'Next student' });
+    await expect(previous).toBeDisabled();
+    await next.click();
+    await expect(shown).toHaveText(label(1));
+    await previous.click();
+    await expect(shown).toHaveText(label(0));
+    await roll.pickStudent(lines.at(-1)!);
+    await expect(next).toBeDisabled();
+    await expect(roll.status).toHaveCount(0);
+  });
+
+  test('the printed roll lists every student with their papers, number of subjects and fees, ready to sign', async ({ nominalRollPage: roll }) => {
+    const lines = expectedRoll('CSE', semester);
+    await roll.openRoll(semester, 'CSE');
+    const sheet = await roll.print();
+    expect(sheet.rows).toHaveLength(lines.length);
+    for (const [i, line] of lines.entries()) {
+      const [no, registerNo, who, subjects, count, fee, signature] = sheet.rows[i] as string[];
+      expect([no, registerNo, count, fee, signature]).toEqual([String(i + 1), line.registerNo, String(line.subjects), rupees(line.fee), '']);
+      expect(who).toContain(line.student.name);
+      for (const code of [...line.papers, ...line.arrears.map((s) => s.code)]) expect(subjects, `${code} of ${line.student.name}`).toContain(code);
+    }
   });
 });
 

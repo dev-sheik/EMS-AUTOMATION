@@ -23,6 +23,7 @@ export class QuestionPaperCodeAssignmentPage extends BasePage {
   readonly saveButton: Locator;
   readonly cancelButton: Locator;
   readonly clearButton: Locator;
+  readonly autoGenerateButton: Locator;
 
   readonly table: Locator;
   /** "N lines · M subject codes · K without a question paper code". */
@@ -40,6 +41,7 @@ export class QuestionPaperCodeAssignmentPage extends BasePage {
     this.alert = page.getByRole('alert');
     this.saveButton = page.getByRole('button', { name: 'Save', exact: true });
     this.cancelButton = page.getByRole('button', { name: 'Cancel', exact: true });
+    this.autoGenerateButton = page.getByRole('button', { name: 'Auto-generate', exact: true });
     this.clearButton = page.getByRole('button', { name: 'Clear codes', exact: true });
 
     this.table = page.getByRole('region', { name: 'Question paper code assignment' }).getByRole('table');

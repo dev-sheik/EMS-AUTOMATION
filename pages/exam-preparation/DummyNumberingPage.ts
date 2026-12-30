@@ -5,6 +5,7 @@ import { paperDateText, paperNameText } from '../../test-data/exam-preparation/e
 import { DummyPaperPlan, bundleRefPrefix, dummyPapers } from '../../test-data/exam-preparation/dummy-numbering.data';
 import { onceConfirm } from '../../utils/confirm';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
+import { PrintedSheet, capturePrintedSheets } from '../../utils/print';
 import { PaperScreenPage } from './PaperScreenPage';
 import { expectRows, readRows } from '../../utils/table';
 
@@ -131,6 +132,17 @@ export class DummyNumberingPage extends PaperScreenPage {
     await this.clearButton.click();
     await accepted;
     expect((await cleared).ok(), 'dummy numbers must clear').toBe(true);
+  }
+
+  /** Prints the stickers, or the book reference slips, of the paper on screen. */
+  async print(button: Locator): Promise<PrintedSheet[]> {
+    return capturePrintedSheets(this.page, () => button.click());
+  }
+
+  /** How many answer scripts go under one cover (Exam Settings), as the panel says. */
+  async scriptsPerCover(): Promise<number> {
+    const text = (await this.panel.getByText(/ scripts per cover/).first().textContent()) ?? '';
+    return Number(/(\d+) scripts per cover/.exec(text)?.[1]);
   }
 
   async exportFile(): Promise<Download> {

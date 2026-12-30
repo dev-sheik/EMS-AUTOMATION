@@ -72,4 +72,16 @@ test.describe(`Exam Application Forms (EP-03), batch ${BATCH_YEAR}, semester ${S
     await expect(forms.detail.getByText('Addresses and contact details are left off these forms because you have Read access only.')).toHaveCount(0);
     await expect(forms.sheet.getByText(/^Phone No: \d+$/)).toBeVisible();
   });
+
+  test('Print this form prints the chosen student\'s form alone; Print all prints one form for every student, in the list\'s order', async ({ examApplicationsPage: forms }) => {
+    const [, second] = ece as [(typeof ece)[number], (typeof ece)[number]];
+    await forms.openForms(SEMESTER, 'ECE');
+    await forms.selectStudent(second.line.student.name);
+    const one = await forms.print('this form');
+    expect(one).toHaveLength(1);
+    for (const text of [second.line.student.name.toUpperCase(), second.line.registerNo, ...second.courses.map((c) => c.code)]) expect(one[0]?.text).toContain(text);
+
+    const all = await forms.print('all');
+    expect(all.map((sheet, i) => sheet.text.includes(ece[i]?.line.registerNo ?? 'nobody') && sheet.text.includes(ece[i]?.line.student.name.toUpperCase() ?? 'nobody'))).toEqual(ece.map(() => true));
+  });
 });

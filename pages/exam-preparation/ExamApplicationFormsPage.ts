@@ -11,6 +11,7 @@ import {
   rupees2,
   semesterWord,
 } from '../../test-data';
+import { PrintedSheet, capturePrintedSheets } from '../../utils/print';
 import { BasePage } from '../BasePage';
 import { expectRows } from '../../utils/table';
 
@@ -108,6 +109,12 @@ export class ExamApplicationFormsPage extends BasePage {
   async selectStudent(name: string): Promise<void> {
     await this.list.getByRole('button', { name, exact: true }).click();
     await expect(this.sheet.getByText(name.toUpperCase(), { exact: true })).toBeVisible();
+  }
+
+  /** Prints the form on screen, or every form of the list, and returns the sheets. */
+  async print(which: 'this form' | 'all'): Promise<PrintedSheet[]> {
+    const button = this.page.getByRole('button', { name: which === 'all' ? /^Print all \(\d+ forms\)$/ : 'Print this form' });
+    return capturePrintedSheets(this.page, () => button.click());
   }
 
   /* ---------- the form ---------- */

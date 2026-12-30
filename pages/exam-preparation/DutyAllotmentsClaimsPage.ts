@@ -1,4 +1,4 @@
-import { Locator, Page, expect } from '@playwright/test';
+import { Download, Locator, Page, expect } from '@playwright/test';
 import { ExamCycleData, cycleOptionLabel } from '../../test-data';
 import {
   DUTY_TEXT,
@@ -327,6 +327,12 @@ export class DutyAllotmentsClaimsPage extends BasePage {
     const sheets = () => this.page.evaluate(() => (window as unknown as { emsClaimSheets: PrintedClaimSheet[] }).emsClaimSheets);
     await expect.poll(async () => (await sheets()).length, { message: 'claim sheets must be sent to the printer' }).toBeGreaterThan(0);
     return sheets();
+  }
+
+  async exportFile(): Promise<Download> {
+    const download = this.page.waitForEvent('download');
+    await this.page.getByRole('button', { name: 'Export (Excel)', exact: true }).click();
+    return download;
   }
 
   /* ---------- remuneration rates (Setup > Institution Settings) ---------- */

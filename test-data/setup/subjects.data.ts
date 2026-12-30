@@ -184,3 +184,16 @@ export const subjectByCode = (code: string): SubjectData => {
   if (!found) throw new Error(`No subject ${code} in the data set`);
   return found;
 };
+
+/** One course outcome: the programme outcomes it maps to and its Bloom's level (K1 to K6). */
+export interface OutcomeData {
+  poMapping: string;
+  btLevel: string;
+}
+
+/** The outcomes given to a temporary copy of a subject. */
+export const TEMPORARY_OUTCOMES: readonly [OutcomeData, OutcomeData, OutcomeData] = [
+  { poMapping: 'PO1, PO2', btLevel: 'K2' },
+  { poMapping: 'PO3', btLevel: 'K3' },
+  { poMapping: 'PO5, PO12', btLevel: 'K4' },
+];

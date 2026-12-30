@@ -5,6 +5,7 @@ import {
   ExamSessionData,
   ExpectedSeating,
   PATTERN_LABEL,
+  SHUFFLE_LABEL,
   type PlanHall,
   type PlanSeat,
   SEATING_PLAN,
@@ -17,8 +18,17 @@ import {
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
 import { choiceOption } from '../../utils/choice';
+import { PrintedSheet, capturePrintedSheets } from '../../utils/print';
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** A taken seat as the galley shows it. */
+export interface GalleySeat {
+  hall: string;
+  seatNo: number;
+  registerNo: string;
+  paperKey: string;
+}
 
 /** What the screen's own calls return (the parts the checks read). */
 type ScreenHall = PlanHall;
@@ -60,7 +70,12 @@ export class SeatingPlansReportsPage extends BasePage {
 
   readonly patternGroup: Locator;
   readonly seedGroup: Locator;
+  readonly shuffleGroup: Locator;
+  readonly reshuffleButton: Locator;
   readonly autoUpdateBox: Locator;
+  /** Shown only while Auto-update is off. */
+  readonly runButton: Locator;
+  readonly staleNote: Locator;
   readonly undoButton: Locator;
   readonly resetOrderButton: Locator;
   readonly hallSelectionButton: Locator;
@@ -105,6 +120,10 @@ export class SeatingPlansReportsPage extends BasePage {
 
     this.patternGroup = page.getByRole('group', { name: 'Seating pattern' });
     this.seedGroup = page.getByRole('group', { name: 'Seed' });
+    this.shuffleGroup = page.getByRole('group', { name: 'Shuffle' });
+    this.reshuffleButton = page.getByRole('button', { name: 'Reshuffle', exact: true });
+    this.runButton = page.getByRole('button', { name: 'Run', exact: true });
+    this.staleNote = page.getByRole('status').filter({ hasText: 'Settings changed. Choose Run to update the seating, or switch Auto-update on.' });
     this.autoUpdateBox = page.getByRole('checkbox', { name: 'Auto-update' });
     this.undoButton = page.getByRole('button', { name: 'Undo', exact: true });
     this.resetOrderButton = page.getByRole('button', { name: 'Reset order', exact: true });
@@ -232,6 +251,15 @@ export class SeatingPlansReportsPage extends BasePage {
     return choiceOption(this.seedGroup, ARRANGEMENT_LABEL[arrangement]);
   }
 
+  shuffleBox(shuffle: keyof typeof SHUFFLE_LABEL): Locator {
+    return choiceOption(this.shuffleGroup, SHUFFLE_LABEL[shuffle]);
+  }
+
+  /** Moves a paper one place up in the order the papers are seated in (Split-up). */
+  async movePaperUp(qpCode: string): Promise<void> {
+    await this.splitUp.getByRole('button', { name: `Move ${qpCode} up`, exact: true }).click();
+  }
+
   /** Moves the named halls into the plan in that order (Select halls dialog), then saves the dialog. */
   async chooseHalls(names: readonly string[]): Promise<void> {
     await this.hallSelectionButton.click();
@@ -310,6 +338,22 @@ export class SeatingPlansReportsPage extends BasePage {
         return shown.filter((line) => line.includes(' (')).sort();
       })
       .toEqual(expected.seats.map((seat) => `${seat.hall}: ${seatTitle(seat)}`).sort());
+  }
+
+  /** Who sits where on the galley right now: every taken seat, hall by hall. */
+  async shownSeats(): Promise<GalleySeat[]> {
+    const lines = await this.galley.locator('section[aria-label^="Hall "]').evaluateAll((halls) =>
+      halls.flatMap((hall) => [...hall.querySelectorAll('[title^="Seat "]')].map((seat) => [(hall.getAttribute('aria-label') ?? '').slice('Hall '.length), seat.getAttribute('title') ?? ''] as const)),
+    );
+    return lines.flatMap(([hall, title]) => {
+      const seat = /^Seat (\d+): .+ \((\S+)\) · (.+)$/.exec(title);
+      return seat ? [{ hall, seatNo: Number(seat[1]), registerNo: seat[2]!, paperKey: seat[3]! }] : [];
+    });
+  }
+
+  /** Prints one of the reports of the saved plan and returns its sheets. */
+  async printReport(button: Locator): Promise<PrintedSheet[]> {
+    return capturePrintedSheets(this.page, () => button.click());
   }
 
   /** The Question papers table: each paper's code and chairs, then the total. */

@@ -228,3 +228,17 @@ export function tomorrow(): string {
   d.setDate(d.getDate() + 1);
   return d.toLocaleDateString('en-CA');
 }
+
+/* ---------- the printed mark statements ---------- */
+
+const DIGITS = ['ZERO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE'];
+
+/** A mark in words, digit by digit: 69 is "SIX NINE". An absentee is "ABSENT". */
+export const markInWords = (mark: number | 'AB'): string => (mark === 'AB' ? 'ABSENT' : [...String(mark)].map((d) => DIGITS[Number(d)]).join(' '));
+
+/** A line of the practical mark statement's abstract: 91-100, 81-90, 71-80, 61-70, 56-60, 50-55, below 50, absent, total. */
+export function abstractOfMarks(marks: readonly (number | 'AB')[]): string[] {
+  const between = (over: number, upTo: number) => marks.filter((m) => m !== 'AB' && m > over && m <= upTo).length;
+  const counts = [between(90, 100), between(80, 90), between(70, 80), between(60, 70), between(55, 60), between(49, 55), between(-1, 49), marks.filter((m) => m === 'AB').length];
+  return [...counts.map((n) => (n === 0 ? '-' : String(n))), String(marks.length)];
+}

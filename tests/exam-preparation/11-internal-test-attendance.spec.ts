@@ -15,6 +15,7 @@ import {
 } from '../../test-data/exam-preparation/internal-tests.data';
 import { ensureInternalTestAttendance } from '../../utils/ensure/ensureInternalTestAttendance';
 import { onceConfirm } from '../../utils/confirm';
+import { readSheetRows } from '../../utils/excel';
 
 /**
  * Internal Test Attendance (EP-12), against the rules the owner confirmed (2026-12-24):
@@ -125,6 +126,31 @@ test.describe('Internal Test Attendance (EP-12)', () => {
     await att.expectPaperCounts(withAbsentee, true);
     await att.choosePaper(withAbsentee);
     await att.expectSheet(withAbsentee);
+  });
+
+  test(`the report, the Excel file and the answer booklet labels of ${withAbsentee.entry.subject.code} agree with its sheet; an absentee gets no label`, async ({ sharedPage }) => {
+    const att = new InternalTestAttendancePage(sharedPage);
+    const { subject, date } = withAbsentee.entry;
+    const absent = absentRegs(withAbsentee);
+    await att.openTest(SEMESTER, CIA1);
+    await att.choosePaper(withAbsentee);
+    const onSheet = await att.sheetRegisterNos();
+    const expected = onSheet.map((r) => `${r} ${absent.has(r) ? 'Absent' : 'Present'}`);
+
+    const [report] = await att.print(att.printReportButton);
+    expect(report?.text).toContain(`${CIA1.name}: attendance report`);
+    expect(report?.text).toContain(`Subject: ${subject.code} · ${subject.name}`);
+    expect(report?.text).toContain(`${date.split('-').reverse().join('-')} FN`);
+    expect(report?.text).toContain(`Registered: ${onSheet.length} · Present: ${onSheet.length - absent.size} · Absent: ${absent.size}`);
+    expect(report?.rows.map((r) => `${r[1]} ${r[3]}`)).toEqual(expected);
+
+    const rows = await readSheetRows(await att.exportFile(), 'Attendance');
+    expect(rows[0]?.[0]).toBe(`${CIA1.name} attendance: ${subject.code} ${subject.name} ${date} FN`);
+    expect(rows.filter((r) => /^\d+$/.test(r[0] ?? '')).map((r) => `${r[1]} ${r[3]}`)).toEqual(expected);
+
+    const labels = await att.print(att.printLabelsButton);
+    // Each label's barcode has the register number under it.
+    expect(labels.flatMap((sheet) => sheet.drawn)).toEqual(onSheet.filter((r) => !absent.has(r)));
   });
 
   test('Save and Cancel wake up only after a change, and Cancel puts the sheet back as saved', async ({ sharedPage }) => {

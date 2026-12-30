@@ -1,4 +1,4 @@
-import { Locator, Page, expect } from '@playwright/test';
+import { Download, Locator, Page, expect } from '@playwright/test';
 import { ExamCycleData, StaffData, SubjectData, cycleOptionLabel } from '../../test-data';
 import {
   PRACTICAL_COLUMNS,
@@ -7,6 +7,7 @@ import {
   PracticalSittingData,
   practicalCells,
 } from '../../test-data/exam-preparation/practical-schedules.data';
+import { PrintedSheet, capturePrintedSheets } from '../../utils/print';
 import { BasePage } from '../BasePage';
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -169,6 +170,17 @@ export class PracticalExamSchedulesPage extends BasePage {
   }
 
   /* ---------- the sitting dialog ---------- */
+
+  /** Prints the cover sheet of every sitting listed. */
+  async printCovers(): Promise<PrintedSheet[]> {
+    return capturePrintedSheets(this.page, () => this.coverSheetsButton.click());
+  }
+
+  async exportReport(): Promise<Download> {
+    const download = this.page.waitForEvent('download');
+    await this.page.getByRole('button', { name: 'Consolidated report (Excel)', exact: true }).click();
+    return download;
+  }
 
   async startNew(): Promise<void> {
     await this.newButton.click();

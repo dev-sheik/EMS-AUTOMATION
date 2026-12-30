@@ -32,6 +32,7 @@ import {
   shownDate,
   workingDaysOf,
 } from '../../test-data/exam-preparation/duty-allotments.data';
+import { readSheetRows } from '../../utils/excel';
 import { ensureExamHalls } from '../../utils/ensure/ensureExamHalls';
 import { ensureExamSettings } from '../../utils/ensure/ensureExamSettings';
 import { ensureHolidays } from '../../utils/ensure/ensureHolidays';
@@ -271,6 +272,31 @@ test.describe('Duty Allotments and Claims (EP-11)', () => {
       expect(sheet.rows.find((r) => r[0] === 'Total'), `${c.staff.name}: totals`).toEqual(['Total', money(c.claim), money(c.allowance)]);
       expect(sheet.rows.find((r) => r[0] === 'Amount payable'), `${c.staff.name}: amount payable`).toEqual(['Amount payable', money(c.total)]);
     }
+  });
+
+  test('Export gives a workbook with the cycle\'s duties, the claims with their grand total, and the abstract counting every duty', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'EP-11-R6' });
+    const du = new DutyAllotmentsClaimsPage(sharedPage);
+    await du.openWindow(SPEC_CYCLE, DAY_1, DAY_3);
+    const download = await du.exportFile();
+    expect(download.suggestedFilename()).toBe('exam-duties.xlsx');
+
+    const duties = await readSheetRows(download, 'Duties');
+    expect(duties[0]?.[0]).toBe(`Exam duty allotments: ${SPEC_CYCLE.name}`);
+    const listed = duties.filter((r) => /^\d+$/.test(r[0] ?? '')).map((r) => r.slice(1).join(' | '));
+    const expected = CLAIM_DUTIES.map((d) => [d.date, d.session === 'FORENOON' ? 'FN' : 'AN', d.duty, d.hall, d.staff.name, d.staff.institution, d.subject?.code ?? '', d.quantity ?? ''].join(' | '));
+    expect(listed.sort()).toEqual(expected.sort());
+
+    const claims = await readSheetRows(download, 'Claims');
+    const wanted = expectedClaims(CLAIM_DUTIES);
+    for (const c of wanted.claims) {
+      const total = claims.find((r) => r[0] === `${c.staff.name}: total`) ?? [];
+      expect(total.slice(-3).map(Number), `${c.staff.name}: claim, allowance, total`).toEqual([c.claim, c.allowance, c.total]);
+    }
+    expect(Number(claims.find((r) => r[0] === 'All staff')?.at(-1))).toBe(wanted.grandTotal);
+
+    const abstract = await readSheetRows(download, 'Abstract');
+    expect(Number(abstract.at(-1)?.at(-1))).toBe(CLAIM_DUTIES.length);
   });
 
   test('a duty stays in its own exam cycle: another cycle does not list it', async ({ sharedPage }, testInfo) => {

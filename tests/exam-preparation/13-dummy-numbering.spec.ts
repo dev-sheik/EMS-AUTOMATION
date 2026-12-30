@@ -29,6 +29,8 @@ const refs = bundleRefsInExamOrder(cycle, plans.map((p) => p.qpCode));
 const students = first.numbers.length;
 /** Sequence shuffle gives each ten students a run of ten consecutive numbers; it needs two full runs to mix. */
 const RUN = 10;
+/** The sticker sheet: 12 rows of 4. */
+const STICKERS_PER_SHEET = 48;
 const canMixRuns = students >= 2 * RUN;
 const firstFrom = first.fromNo as number;
 /** The written papers' exam dates; laboratories and projects have none. */
@@ -230,5 +232,36 @@ test.describe(`Dummy Numbering (EP-14), batch ${BATCH_YEAR}, semester ${SEMESTER
     expect(cells).toContain(DUMMY_TEXT.exportTitle(first.qpCode, refs.get(first.qpCode) as string));
     expect(cells).toEqual(expect.arrayContaining(['S.No', 'Register No.', 'Student name', 'Dummy No.']));
     for (const n of first.numbers) expect(cells).toEqual(expect.arrayContaining([n.registerNo, n.student.name, String(n.dummyNo)]));
+  });
+
+  test('the stickers carry each script\'s dummy number and the Q.P. code, 48 to a sheet, and never a name or register number', async ({ sharedPage }) => {
+    const dn = new DummyNumberingPage(sharedPage);
+    await dn.openSemester(SEMESTER);
+    await dn.choosePaper(first.qpCode);
+    const sheets = await dn.print(dn.stickerButton);
+    expect(sheets.flatMap((s) => s.drawn)).toEqual(first.numbers.map((n) => String(n.dummyNo)));
+    expect(sheets).toHaveLength(Math.ceil(students / STICKERS_PER_SHEET));
+    const text = sheets.map((s) => s.text).join(' ');
+    expect(text.split(first.qpCode).length - 1, 'the Q.P. code is on every sticker').toBe(students);
+    expect(first.numbers.filter((n) => text.includes(n.registerNo) || text.includes(n.student.name)), 'students who can be recognised').toEqual([]);
+  });
+
+  test('the book reference has one slip for each bundle with its B.R.No., part, first and last dummy number and scripts', async ({ sharedPage }) => {
+    const dn = new DummyNumberingPage(sharedPage);
+    await dn.openSemester(SEMESTER);
+    await dn.choosePaper(first.qpCode);
+    const perCover = await dn.scriptsPerCover();
+    const sheets = await dn.print(dn.printBookRefButton);
+    const bundles = Math.ceil(students / perCover);
+    expect(sheets, 'two slips to a sheet').toHaveLength(Math.ceil(bundles / 2));
+    const words = sheets.flatMap((s) => s.drawn);
+    expect(words.filter((w) => w.startsWith('BRF. No.'))).toEqual(Array.from({ length: bundles }, (_, i) => `BRF. No. : ${refs.get(first.qpCode)} - ${i + 1}/${bundles}`));
+    for (let i = 0; i < bundles; i++) {
+      const scripts = first.numbers.slice(i * perCover, (i + 1) * perCover);
+      // The three figures of a slip follow its two "DUMMY No." headings: from, to, number of scripts.
+      const at = words.findIndex((w, k) => w === 'DUMMY No. TO' && words.slice(0, k).filter((x) => x === 'DUMMY No. TO').length === i);
+      expect(words.slice(at + 1, at + 4), `bundle ${i + 1}`).toEqual([String(scripts[0]?.dummyNo), String(scripts.at(-1)?.dummyNo), String(scripts.length)]);
+    }
+    expect(first.numbers.filter((n) => words.some((w) => w.includes(n.registerNo) || w.includes(n.student.name))), 'students who can be recognised').toEqual([]);
   });
 });

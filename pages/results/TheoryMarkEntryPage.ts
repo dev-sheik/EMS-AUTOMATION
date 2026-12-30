@@ -7,6 +7,7 @@ import { EXTERNAL_MARKS_TEXT, TheorySheet, VALUATION_SESSION, scriptMarks, theor
 import { onceConfirm } from '../../utils/confirm';
 import { chooseStaff } from '../../utils/staffPicker';
 import { BasePage } from '../BasePage';
+import { PrintedSheet, capturePrintedSheets } from '../../utils/print';
 import { readRows } from '../../utils/table';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
 import { choiceOption } from '../../utils/choice';
@@ -191,6 +192,11 @@ export class TheoryMarkEntryPage extends BasePage {
   async expectSheet(sheet: TheorySheet): Promise<void> {
     await this.expectTotals(sheet);
     expect(await this.isLocked(), `${sheet.qpCode} ${sheet.from}–${sheet.to} must be uploaded and locked`).toBe(true);
+  }
+
+  /** Prints the mark statement of the sheet on screen: totals in figures and words (Short) or question by question (Detailed). */
+  async print(kind: 'Short' | 'Detailed'): Promise<PrintedSheet[]> {
+    return capturePrintedSheets(this.page, () => this.region.getByRole('button', { name: `Print ${kind}`, exact: true }).click());
   }
 
   /* ---------- unlocking (RS-05-R9: only with a written reason) ---------- */

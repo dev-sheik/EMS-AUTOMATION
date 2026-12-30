@@ -2,7 +2,8 @@ import { Download, Locator, Page, expect } from '@playwright/test';
 import { BATCH2022, BranchCode, ExamCycleData, RollLine, SUPPLEMENTARY_CYCLE, batchKey, batchesInExam, cycleOfSemester, expectedRollOf, rollSummary, rupees } from '../../test-data';
 import type { AttemptCycle } from '../../test-data/results/marks-plan.data';
 import { BasePage } from '../BasePage';
-import { readRows } from '../../utils/table';
+import { PrintedSheet, capturePrintedSheets } from '../../utils/print';
+import { TableRow, readRows } from '../../utils/table';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
 import { onceConfirm } from '../../utils/confirm';
 import { choiceOption } from '../../utils/choice';
@@ -41,7 +42,11 @@ export class NominalRollPage extends BasePage {
   readonly noSuchExam: Locator;
 
   readonly editTools: Locator;
+  /** What the chosen Edit tool shows (a list with tick boxes and the counts). */
+  readonly toolPanel: Locator;
+  readonly subjectPicker: Locator;
   readonly optionsDialog: Locator;
+  readonly printButton: Locator;
 
   constructor(page: Page) {
     super(page);
@@ -67,6 +72,9 @@ export class NominalRollPage extends BasePage {
     this.noSuchExam = page.getByText(/^No (odd|even) semester .+ exam has been set up for /);
 
     this.editTools = page.getByRole('tablist', { name: 'Edit tools' });
+    this.toolPanel = page.getByRole('tabpanel');
+    this.subjectPicker = page.locator('#nr-tool-subject');
+    this.printButton = button('Print');
     this.optionsDialog = page.locator('dialog[open]');
   }
 
@@ -159,6 +167,45 @@ export class NominalRollPage extends BasePage {
   /** A student's tick box of one subject (paper columns, improvement chips and arrear lines share this label). */
   tick(studentName: string, code: string): Locator {
     return this.page.getByRole('checkbox', { name: `${studentName}: ${code}`, exact: true });
+  }
+
+  /* ---------- changing the roll by hand (nothing is stored until Save) ---------- */
+
+  async openTool(tool: 'Edit by student' | 'Edit by subject' | 'Add improvement / additional'): Promise<void> {
+    if ((await this.editTools.count()) === 0) await this.editButton.click();
+    await this.editTools.getByRole('tab', { name: tool, exact: true }).click();
+  }
+
+  /** Chooses the student in the open tool ("by student" and "improvement / additional" each have their own list). */
+  async pickStudent(line: Pick<RollLine, 'registerNo' | 'student'>): Promise<void> {
+    await this.studentPicker.selectOption({ label: `${line.registerNo} · ${line.student.name}` });
+  }
+
+  get studentPicker(): Locator {
+    return this.toolPanel.getByRole('combobox', { name: 'Register number' });
+  }
+
+  /** A tick box in the open tool (the roll below has boxes of the same name). */
+  toolTick(studentName: string, code: string): Locator {
+    return this.toolPanel.getByRole('checkbox', { name: `${studentName}: ${code}`, exact: true });
+  }
+
+  /** Every line of the open tool's list, without its heading. */
+  async toolRows(): Promise<TableRow[]> {
+    return readRows(this.toolPanel.locator('tbody > tr'));
+  }
+
+  /** What the roll's line of a student says at the end: how many subjects, and the fees payable. */
+  async expectTotals(line: Pick<RollLine, 'registerNo'>, subjects: number, fee: number): Promise<void> {
+    const cells = this.rowOf(line).getByRole('cell');
+    await expect(cells.nth(-2)).toHaveText(String(subjects));
+    await expect(cells.nth(-1)).toHaveText(rupees(fee));
+  }
+
+  /** Prints the roll and returns it as laid out on paper. */
+  async print(): Promise<PrintedSheet> {
+    const [sheet] = await capturePrintedSheets(this.page, () => this.printButton.click());
+    return sheet as PrintedSheet;
   }
 
   async expectSummary(branch: BranchCode, attempt: AttemptCycle, batch: number = BATCH2022.year): Promise<void> {

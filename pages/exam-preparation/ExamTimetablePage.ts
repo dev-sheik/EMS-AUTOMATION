@@ -10,8 +10,18 @@ import {
   supplementaryTimetable,
   timetableOfSemester,
 } from '../../test-data';
+import { readRows } from '../../utils/table';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
+
+/** One line of the timetable as it stands on screen, saved or not. */
+export interface TimetableLine {
+  code: string;
+  qpCode: string;
+  date: string;
+  session: string;
+  arrear: boolean;
+}
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const weekday = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' });
@@ -48,6 +58,15 @@ export class ExamTimetablePage extends BasePage {
   readonly arrearPanel: Locator;
   readonly abstractTable: Locator;
 
+  readonly dayOrderBox: Locator;
+  readonly clearDatesButton: Locator;
+  readonly clashCheckTab: Locator;
+  readonly subjectsTab: Locator;
+  /** The verdict over the clash check: a green line, or a red one while somebody has a clash. */
+  readonly noClashes: Locator;
+  readonly clashAlert: Locator;
+  readonly findStudentBox: Locator;
+
   constructor(page: Page) {
     super(page);
     this.cycleSelect = page.locator('#tt-cycle');
@@ -69,6 +88,14 @@ export class ExamTimetablePage extends BasePage {
     this.seatsInput = page.getByRole('spinbutton', { name: 'Seats per session' });
     this.startDatesButton = page.getByRole('button', { name: /^Start dates/ });
     this.saveStartsButton = page.getByRole('button', { name: 'Save start dates', exact: true });
+
+    this.dayOrderBox = page.getByRole('checkbox', { name: 'Day order by batch' });
+    this.clearDatesButton = page.getByRole('button', { name: 'Clear dates', exact: true });
+    this.clashCheckTab = page.getByRole('tab', { name: 'Clash check (calendar)' });
+    this.subjectsTab = page.getByRole('tab', { name: 'Subjects', exact: true });
+    this.noClashes = page.getByRole('status').filter({ hasText: 'No clashes.' });
+    this.clashAlert = page.getByRole('alert').filter({ hasText: / ha(s|ve) a clash/ });
+    this.findStudentBox = page.getByRole('textbox', { name: 'Find a student by name or register number' });
 
     // Each panel is a bordered box whose heading names it; its table is the one inside.
     const panel = (title: string) => page.locator('div.rounded.border').filter({ has: page.getByRole('checkbox', { name: `Select all in ${title}`, exact: true }) });
@@ -163,6 +190,44 @@ export class ExamTimetablePage extends BasePage {
     await expect(this.dateBox(e.subject.code)).toHaveValue(e.examDate);
     await expect(cells.nth(6)).toContainText(weekday(e.examDate));
     await expect(this.sessionSelect(e.subject.code)).toHaveValue(e.session);
+  }
+
+  /** Every line shown (of the batch chosen, or of all), read at once: its codes, date and session. */
+  async shownLines(): Promise<TimetableLine[]> {
+    const lines: TimetableLine[] = [];
+    for (const [panel, arrear] of [[this.currentPanel, false], [this.arrearPanel, true]] as const) {
+      for (const row of await readRows(panel.locator('tbody > tr'))) {
+        const box = (label: string) => row.boxes.find((b) => b.label.startsWith(label))?.value ?? '';
+        lines.push({ code: row.cells[2] ?? '', qpCode: box('Q.P. code of '), date: box('Exam date of '), session: box('Session of '), arrear });
+      }
+    }
+    return lines;
+  }
+
+  /* ---------- day order and clash check ---------- */
+
+  /** The exam day a batch writes its first regular paper on ("Day order by batch"). */
+  dayBox(batch: number): Locator {
+    return this.page.locator(`#tt-day-${batch}`);
+  }
+
+  /** A number over the clash check: "Exam days", "Papers with a date", "Students with a clash" ... */
+  async expectTile(label: string, value: number): Promise<void> {
+    await expect(this.page.getByText(label, { exact: true }).locator('xpath=following-sibling::div'), label).toHaveText(String(value));
+  }
+
+  /** The line of one exam day in the clash check's calendar. */
+  calendarRow(date: string): Locator {
+    return this.page.getByRole('row').filter({ has: this.page.getByRole('button', { name: /No clash|student/ }) }).filter({ hasText: date.split('-').reverse().join('-') });
+  }
+
+  /** One student's own timetable in the clash check, as [date, forenoon, afternoon] rows. */
+  async studentTimetable(registerNo: string): Promise<string[][]> {
+    await this.findStudentBox.fill(registerNo);
+    await this.page.getByRole('button', { name: new RegExp(`· ${registerNo}$`) }).click();
+    const table = this.page.getByRole('table').filter({ has: this.page.getByRole('columnheader', { name: 'Afternoon', exact: true }) });
+    await expect(table).toBeVisible();
+    return (await readRows(table.locator('tbody > tr'))).map((r) => r.cells);
   }
 
   /* ---------- start dates ---------- */

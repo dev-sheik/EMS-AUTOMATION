@@ -1,6 +1,6 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { PracticalExamSchedulesPage } from '../../pages/exam-preparation/PracticalExamSchedulesPage';
-import { cycleOfSemester } from '../../test-data';
+import { cycleOfSemester, shortDate } from '../../test-data';
 import {
   ENDS_BEFORE_START_SITTING,
   EXAMINER_BUSY_SITTING,
@@ -26,6 +26,7 @@ import {
   WRITTEN_SESSION_SITTING,
   type PracticalSittingData,
 } from '../../test-data/exam-preparation/practical-schedules.data';
+import { readSheetRows } from '../../utils/excel';
 
 /**
  * Practical Exam Schedules (EP-10), against the rules the owner confirmed (2026-12-24):
@@ -145,6 +146,42 @@ test.describe('Practical Exam Schedules (EP-10)', () => {
 
       await pr.openCycle(PRACTICAL_CYCLE);
       await expect(pr.temporaryRows).toHaveCount(0);
+    } finally {
+      await pr.removeStrays(PRACTICAL_CYCLE);
+    }
+  });
+
+  test('a sitting is on the consolidated Excel report and has a cover sheet to print, both with its course, time, place, students and examiners', async ({ sharedPage }) => {
+    const pr = new PracticalExamSchedulesPage(sharedPage);
+    const s = TEMP_SITTING;
+    try {
+      await pr.openCycle(PRACTICAL_CYCLE);
+      await pr.add(s);
+
+      const download = await pr.exportReport();
+      expect(download.suggestedFilename()).toBe('practical-schedules.xlsx');
+      const rows = await readSheetRows(download, 'Practical exams');
+      expect(rows[0]?.[0]).toBe(`Practical examination schedule: ${PRACTICAL_CYCLE.name}`);
+      const line = rows.find((r) => r.includes(s.venue)) ?? [];
+      expect(line).toEqual(expect.arrayContaining([
+        String(s.batchYear), s.subject.code, s.subject.name, s.examDate, 'FN', s.fromTime, s.toTime, s.regFrom, s.regTo, PRACTICAL_INTERNAL.name, PRACTICAL_EXTERNAL.name, String(s.strength),
+      ]));
+
+      await pr.openCycle(PRACTICAL_CYCLE);
+      const covers = await pr.printCovers();
+      expect(covers).toHaveLength(1);
+      const cover = Object.fromEntries((covers[0]?.rows ?? []).map((r) => [r[0], r[1]]));
+      expect(cover).toMatchObject({
+        Course: `${s.subject.code} · ${s.subject.name}`,
+        'Programme / branch': s.branch,
+        Batch: String(s.batchYear),
+        'Date and session': `${shortDate(s.examDate)} · FN · ${s.fromTime} to ${s.toTime}`,
+        Venue: s.venue,
+        'Register numbers': `${s.regFrom} to ${s.regTo}`,
+        'Number of students': String(s.strength),
+        'Internal examiner': PRACTICAL_INTERNAL.name,
+        'External examiner': PRACTICAL_EXTERNAL.name,
+      });
     } finally {
       await pr.removeStrays(PRACTICAL_CYCLE);
     }

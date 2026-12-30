@@ -3,6 +3,7 @@ import { HOLIDAYS, HOLIDAY_YEAR, HolidayData, SUNDAY_NATURE, displayDate, hoursT
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
 import { onceConfirm } from '../../utils/confirm';
+import { capturePrintedFrame } from '../../utils/print';
 
 /** Holidays (SU-11): the holidays of one year on the left, one holiday (a whole day or some periods) on the right. */
 export class HolidaysPage extends BasePage {
@@ -85,6 +86,12 @@ export class HolidaysPage extends BasePage {
     await expect(cells.nth(2)).toHaveText(weekdayOf(h.date));
     await expect(cells.nth(3)).toHaveText(h.nature);
     await expect(cells.nth(4)).toHaveText(hoursText(h));
+  }
+
+  /** Prints the year's list (the app lays it out on a page of its own) and returns what would be on paper. */
+  async printList(): Promise<{ headings: string[]; rows: string[][] }> {
+    await this.moreActions.click();
+    return capturePrintedFrame(this.page, () => this.page.getByRole('menuitem', { name: /^Print/ }).click());
   }
 
   /* ---------- the form ---------- */

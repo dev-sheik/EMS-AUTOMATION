@@ -9,7 +9,7 @@ import { ensureProgrammes } from '../../utils/ensure/ensureProgrammes';
 import { ensureStudents } from '../../utils/ensure/ensureStudents';
 import { waitingForBatch, waitingForExam } from '../../utils/flow/batchSemester';
 import { onceConfirm } from '../../utils/confirm';
-import { readAllCellText, writeStudentImport } from '../../utils/excel';
+import { readAllCellText, readSheetRows, writeStudentImport } from '../../utils/excel';
 import { brokenPicture, photoLikePicture, plainPicture, textFile } from '../../utils/picture';
 
 const { year } = BATCH2022;
@@ -321,6 +321,19 @@ test.describe(`Students (SU-03), batch ${year}`, () => {
       expect(cells).toContain(student.name);
     }
     for (const student of ece) expect(cells).not.toContain(student.admissionNo);
+  });
+
+  test('exporting all branches gives one workbook with the batch\'s students of both departments, each once', async ({ studentsPage }) => {
+    await ensureDataSet(studentsPage);
+    await studentsPage.open();
+    await studentsPage.show('CSE');
+    const download = await studentsPage.exportAllBranches();
+    expect(download.suggestedFilename()).toBe(`students-${year}-all-branches.xlsx`);
+    const [, ...rows] = await readSheetRows(download, 'Students');
+    const times = new Map<string, number>();
+    for (const cell of rows.flat()) times.set(cell, (times.get(cell) ?? 0) + 1);
+    const wrong = [...cse, ...ece].filter((s) => times.get(s.admissionNo) !== 1).map((s) => s.admissionNo);
+    expect(wrong, 'every student of the batch is in the file exactly once').toEqual([]);
   });
 });
 

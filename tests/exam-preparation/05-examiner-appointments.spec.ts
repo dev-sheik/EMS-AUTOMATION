@@ -1,6 +1,6 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { ExaminerAppointmentsPage } from '../../pages/exam-preparation/ExaminerAppointmentsPage';
-import { SUPPLEMENTARY_CYCLE, cycleOfSemester } from '../../test-data';
+import { SUPPLEMENTARY_CYCLE, cycleOfSemester, shortDate } from '../../test-data';
 import {
   EXAMINER_MODE_VALUE,
   EXAMINER_REFUSALS,
@@ -18,6 +18,7 @@ import {
 } from '../../test-data/exam-preparation/examiner-appointments.data';
 import { unregisteredSubjects } from '../../test-data/exam-preparation/qp-codes.data';
 import { onceConfirm } from '../../utils/confirm';
+import { capturePrint } from '../../utils/print';
 import { ensureExaminerAppointments } from '../../utils/ensure/ensureExaminerAppointments';
 
 /**
@@ -67,6 +68,28 @@ test.describe('Examiner Appointments (EP-06)', () => {
     for (const { subject, registered: n } of registered) await ex.expectSubject(subject, n);
     // The app gives no way to pick any other subject, so the server's refusal cannot be reached from the screen.
     for (const s of unregisteredSubjects(SPEC_SEMESTER)) await expect(ex.subjectRow(s.code), `${s.code} has no students in this cycle`).toHaveCount(0);
+  });
+
+  test('Print letter lays out the appointment order: reference, date, examiner, subject, valuation date and number of students', async ({ sharedPage }) => {
+    const ex = new ExaminerAppointmentsPage(sharedPage);
+    await ex.openSemester(SPEC_SEMESTER);
+    await ex.selectSubject(plan.subject);
+    const letter = await capturePrint(sharedPage, () => ex.card(plan.examiner).getByRole('button', { name: 'Print letter', exact: true }).click());
+    const [valuation] = plan.dates as [(typeof plan.dates)[number]];
+    for (const text of [
+      'CONFIDENTIAL',
+      'APPOINTMENT ORDER',
+      `Ref. No. : ${plan.refNo}`,
+      `Date : ${shortDate(plan.letterDate)}`,
+      plan.examiner.name,
+      `Course Code${plan.subject.code}`,
+      `Course Name${plan.subject.name.toUpperCase()}`,
+      `Date of Examinations${shortDate(valuation.date)} ${valuation.session}`,
+      `Total Number of Students${plan.scripts}`,
+      'Controller of Examinations',
+    ]) {
+      expect(letter, `the letter must say "${text}"`).toContain(text);
+    }
   });
 
   test('the form takes at most five valuation dates, each forenoon or afternoon', async ({ sharedPage }, testInfo) => {

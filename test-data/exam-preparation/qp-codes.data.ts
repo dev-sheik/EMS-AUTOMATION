@@ -22,6 +22,15 @@ export const qpCodeOf = (subject: Pick<SubjectData, 'code' | 'semester'>, exam?:
   return exam === 'SUPPLEMENTARY' ? `QP${subject.code}S` : `QP${subject.code}A${exam}`;
 };
 
+/**
+ * The code Auto-generate makes for a subject in its batch's own exam (EP-04-R4): two-digit year, O or E, department code,
+ * semester and serial number, e.g. 22O10411 for CS1001 in NOV/DEC 2022.
+ */
+export function autoQpCodeOf(subject: SubjectData, exam: number): string {
+  const cycle = cycleOfSemester(exam);
+  return `${String(cycle.year % 100).padStart(2, '0')}${cycle.semester === 'Odd' ? 'O' : 'E'}${BRANCH_CODE[subject.branch]}${subject.semester}${subject.serial}`;
+}
+
 /** One line of the screen: a subject as one batch of one department writes it. */
 export interface QpLine {
   subject: SubjectData;

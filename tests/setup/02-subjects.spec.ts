@@ -4,9 +4,9 @@ import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEARS } from '../../config';
 import type { BranchCode } from '../../test-data';
 import type { SubjectsPage } from '../../pages/setup/SubjectsPage';
-import { BATCH2022, subjectByCode, subjectsOf } from '../../test-data';
+import { BATCH2022, TEMPORARY_OUTCOMES, subjectByCode, subjectsOf } from '../../test-data';
 import { onceConfirm } from '../../utils/confirm';
-import { readAllCellText, writeSubjectImport } from '../../utils/excel';
+import { readAllCellText, readSheetRows, writeSubjectImport } from '../../utils/excel';
 import { ensureProgrammes } from '../../utils/ensure/ensureProgrammes';
 import { ensureSubjects } from '../../utils/ensure/ensureSubjects';
 import { waitingForBatch } from '../../utils/flow/batchSemester';
@@ -202,6 +202,105 @@ test.describe(`Subjects (SU-02), batch ${year}`, () => {
     }
     await expect(subjectsPage.subjectButton(copyCode)).toHaveCount(0);
     await expect(subjectsPage.subjectButton(cloud.code)).toBeVisible();
+  });
+
+  test('course outcomes with their programme outcomes and Bloom level are saved with a subject, and the ones after a removed outcome move up', async ({ subjectsPage }) => {
+    await ensureDataSet(subjectsPage);
+    await subjectsPage.open();
+    await subjectsPage.removeCopies('CSE');
+    const copy = `${cloud.code}-COPY`;
+    const [co1, co2, co3] = TEMPORARY_OUTCOMES;
+    const reopen = async () => {
+      await subjectsPage.open();
+      await subjectsPage.show('CSE');
+      await subjectsPage.subjectButton(copy).click();
+      await expect(subjectsPage.code).toHaveValue(copy);
+    };
+    try {
+      // On a copy, so the curriculum itself stays as it is.
+      await subjectsPage.subjectButton(cloud.code).click();
+      await subjectsPage.cloneButton.click();
+      await expect(subjectsPage.code).toHaveValue(copy);
+      await expect(subjectsPage.removeOutcomeButton).toBeDisabled();
+      for (const outcome of TEMPORARY_OUTCOMES) await subjectsPage.addOutcome(outcome);
+      await subjectsPage.save();
+      await reopen();
+      expect(await subjectsPage.shownOutcomes()).toEqual([co1, co2, co3]);
+
+      await subjectsPage.outcomePick(2).check();
+      await subjectsPage.removeOutcomeButton.click();
+      expect(await subjectsPage.shownOutcomes()).toEqual([co1, co3]);
+      await subjectsPage.save();
+      await reopen();
+      expect(await subjectsPage.shownOutcomes()).toEqual([co1, co3]);
+    } finally {
+      await subjectsPage.open();
+      await subjectsPage.removeCopies('CSE');
+    }
+  });
+
+  test('migrating a subject to another course copies it with its outcomes under the new code; a code already used there is refused', async ({ subjectsPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'SU-02-R9 (DRAFT)' }, { type: 'rule', description: 'SU-02-R1 (DRAFT)' });
+    await ensureDataSet(subjectsPage);
+    const copy = `${cloud.code}-COPY`;
+    const [outcome] = TEMPORARY_OUTCOMES;
+    await subjectsPage.open();
+    await subjectsPage.removeCopies('ECE');
+    await subjectsPage.removeCopies('CSE');
+    try {
+      await subjectsPage.subjectButton(cloud.code).click();
+      await subjectsPage.cloneButton.click();
+      await expect(subjectsPage.code).toHaveValue(copy);
+      await subjectsPage.addOutcome(outcome);
+      await subjectsPage.save();
+
+      await subjectsPage.openMigration();
+      await subjectsPage.importDialog.getByRole('button', { name: 'All No', exact: true }).click();
+      await expect(subjectsPage.migrateButton).toHaveText('Migrate 0 subjects');
+      await expect(subjectsPage.migrateButton).toBeDisabled();
+      await subjectsPage.migrateSwitch(copy).click();
+
+      // To its own course, and to the other one under a code used there: refused beside the code. So is no code at all.
+      await subjectsPage.migrateTo('CSE', year);
+      await expect(subjectsPage.migrationRow(copy)).toContainText('This code already exists there.');
+      await expect(subjectsPage.migrateButton).toBeDisabled();
+      await subjectsPage.migrateTo('ECE', year);
+      await subjectsPage.newCodeBox(copy).fill('EC1001');
+      await expect(subjectsPage.migrationRow(copy)).toContainText('This code already exists there.');
+      await subjectsPage.newCodeBox(copy).fill('');
+      await expect(subjectsPage.migrationRow(copy)).toContainText('Enter the new code.');
+      await expect(subjectsPage.migrateButton).toBeDisabled();
+
+      await subjectsPage.newCodeBox(copy).fill(copy);
+      await expect(subjectsPage.migrateButton).toHaveText('Migrate 1 subject');
+      await subjectsPage.migrateButton.click();
+      await expect(subjectsPage.importSummary).toContainText(`Migrated 1 subjects to ${year} · ${BATCH2022.branches[1].name}.`);
+      await subjectsPage.closeImportDialog();
+
+      // There with the same values and outcomes, and still where it came from.
+      await subjectsPage.open();
+      await subjectsPage.show('ECE');
+      await subjectsPage.subjectButton(copy).click();
+      await subjectsPage.expectValues({ ...cloud, code: copy, name: `${cloud.name} (copy)` });
+      expect(await subjectsPage.shownOutcomes()).toEqual([outcome]);
+      await subjectsPage.show('CSE');
+      await expect(subjectsPage.subjectButton(copy)).toBeVisible();
+    } finally {
+      await subjectsPage.open();
+      await subjectsPage.removeCopies('ECE');
+      await subjectsPage.removeCopies('CSE');
+    }
+  });
+
+  test('exporting all branches gives one workbook with the curriculum of both departments', async ({ subjectsPage }) => {
+    await ensureDataSet(subjectsPage);
+    await subjectsPage.open();
+    await subjectsPage.show('CSE');
+    const download = await subjectsPage.exportAllBranches();
+    expect(download.suggestedFilename()).toBe(`subjects-${year}-all-branches.xlsx`);
+    const [, ...rows] = await readSheetRows(download, 'Subjects');
+    expect(rows).toHaveLength(cse.length + ece.length);
+    for (const subject of [...cse, ...ece]) expect(rows.filter((r) => r.includes(subject.code) && r.includes(subject.name)), subject.code).toHaveLength(1);
   });
 
   test('importing a sheet whose subjects already exist is refused, and nothing is saved', async ({ subjectsPage }) => {

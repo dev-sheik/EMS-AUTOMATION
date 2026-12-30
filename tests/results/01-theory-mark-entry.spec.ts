@@ -10,6 +10,7 @@ import {
   TOO_SHORT_REASON,
   type TheorySheet,
   UNLOCK_REASON,
+  markInWords,
   scriptMarks,
   theorySheets,
   tomorrow,
@@ -87,6 +88,39 @@ test.describe('Theory Mark Entry by dummy number (RS-05)', () => {
       await expect(tm.unlockButton).toHaveCount(0);
       await expect(tm.saveButton).toHaveCount(0);
       await expect(tm.uploadButton).toHaveCount(0);
+    });
+
+    test('the printed statements name the paper, scripts and examiners, and give each dummy number its marks, never a name or register number', async ({ sharedPage }) => {
+      const tm = new TheoryMarkEntryPage(sharedPage);
+      await tm.open();
+      await tm.loadSheet(cycleOfSemester(SEMESTER), published);
+
+      const short = await tm.print('Short');
+      expect(short).toHaveLength(1);
+      const [statement] = short as [(typeof short)[number]];
+      for (const text of [
+        `Subject: ${published.subject.name}`,
+        `Q.P. code: ${published.qpCode}`,
+        `Date of valuation: ${published.valuationDate.split('-').reverse().join('-')}`,
+        `Dummy numbers: ${published.from}–${published.to}`,
+        `Scripts: ${published.scripts.length} · Valued: ${published.scripts.length}`,
+        published.examiner.name,
+        published.chief.name,
+      ]) {
+        expect(statement.text, `the statement must say "${text}"`).toContain(text);
+      }
+      expect(statement.rows).toEqual(published.scripts.map((s, i) => [String(i + 1), String(s.dummyNo), String(s.valMark), markInWords(s.valMark)]));
+
+      const [detailed] = await tm.print('Detailed');
+      expect(detailed?.text).toContain('Question-wise mark statement');
+      expect(detailed?.rows).toEqual(
+        published.scripts.map((s, i) => {
+          const marks = new Map(scriptMarks(s.valMark as number).map((m) => [m.label, String(m.mark)]));
+          return [String(i + 1), String(s.dummyNo), ...STANDARD_TEMPLATE.map((t) => marks.get(t.label) ?? ''), String(s.valMark)];
+        }),
+      );
+      const known = published.scripts.filter((s) => [statement, detailed].some((p) => p?.text.includes(s.line.registerNo) || p?.text.includes(s.line.student.name)));
+      expect(known, 'students who can be recognised').toEqual([]);
     });
   });
 

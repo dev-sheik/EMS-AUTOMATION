@@ -59,6 +59,19 @@ const nextWorkingDay = (date: string, after = 1) => {
   return d;
 };
 
+/** Whether the app may put a paper on a day: not a Sunday, not a full-day holiday (Saturdays are working days for it). */
+export const isExamDay = (date: string): boolean => dayOfWeek(date) !== 0 && !fullDayHolidays.has(date);
+
+/** Which exam day of an exam a date is: 1 is the start date, Sundays and holidays are not counted. */
+export function examDayNumber(exam: number, date: string): number {
+  let n = 0;
+  for (let d = examStartDate(exam); d <= date; d = addDays(d, 1)) if (isExamDay(d)) n += 1;
+  return n;
+}
+
+/** The free days between two dates. */
+export const daysApart = (a: string, b: string): number => Math.abs(new Date(`${a}T00:00:00Z`).getTime() - new Date(`${b}T00:00:00Z`).getTime()) / 86_400_000;
+
 /** The day an exam starts in every department: the third Monday of November or April. */
 export function examStartDate(exam: number): string {
   const cycle = cycleOfSemester(exam);
@@ -147,6 +160,9 @@ export function supplementaryTimetable(): TimetableEntry[] {
 
 /** The department names the screen lists, for the start dates ("Start date of <name>"). */
 export const BRANCH_NAMES = BATCH2022.branches.map((b) => b.name);
+
+/** How the clash check names a paper in a student's own timetable: how it is written, then its code. */
+export const studentPaperText = (e: TimetableEntry): string => `${e.arrear ? 'ARREAR' : 'REGULAR'}${e.subject.code}`;
 
 /** dd-mm-yyyy, as the abstract prints a date. */
 export const shortDate = (date: string): string => date.split('-').reverse().join('-');

@@ -1,7 +1,9 @@
 import { test, expect } from '../../fixtures/auth.fixture';
+import { BATCH_YEAR } from '../../config';
 import { MarkEntryPage } from '../../pages/results/MarkEntryPage';
 import { SUPPLEMENTARY_CYCLE, cycleOfSemester } from '../../test-data';
 import { FINAL_REVIEW_TEXT, type MarkLine, markLinesOf, markSummary } from '../../test-data/results/mark-entry.data';
+import { readSheetRows } from '../../utils/excel';
 import { hasSupplementaryCycle } from '../../utils/flow/batchSemester';
 
 /**
@@ -50,6 +52,20 @@ test.describe('Final Mark Review (consolidated) (RS-04)', () => {
       await fmr.expectSheet(arrears(lines));
       await fmr.openSheet(cycle, 'CSE', 'Regular');
       await fmr.expectSheet(regular(lines));
+    });
+
+    test('Export downloads the mark sheet with the same students, papers, marks and results as the screen', async ({ sharedPage }) => {
+      const fmr = new MarkEntryPage(sharedPage);
+      await fmr.openSheet(cycle, 'CSE');
+      const shown = await fmr.readRows();
+      const download = sharedPage.waitForEvent('download');
+      await fmr.exportButton.click();
+      const file = await download;
+      expect(file.suggestedFilename()).toMatch(new RegExp(`^mark-sheet-${BATCH_YEAR}-.+\\.xlsx$`));
+      const [headings = [], ...rows] = await readSheetRows(file, 'Marks');
+      const COMPARED = ['Dummy Number', 'Register Number', 'Q.P.Code', 'CIA Mark', 'VAL Mark', 'TOT Mark', 'RES.', 'GR.'] as const;
+      const inFile = rows.map((r) => COMPARED.map((h) => r[headings.indexOf(h)] ?? '').join(' | '));
+      expect(inFile).toEqual(shown.map((r) => COMPARED.map((h) => r[h]).join(' | ')));
     });
 
     test('a published cycle can no longer be finalized: Update is disabled and the screen says why', async ({ sharedPage }, testInfo) => {

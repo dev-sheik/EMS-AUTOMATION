@@ -10,6 +10,7 @@ import {
   expectedTestAttendance,
   semesterOptionLabel,
 } from '../../test-data/exam-preparation/internal-tests.data';
+import { PrintedSheet, capturePrintedSheets } from '../../utils/print';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
 import { BRANCH_NAME } from './InternalTestTimetablePage';
@@ -252,6 +253,11 @@ export class InternalTestAttendancePage extends BasePage {
     const download = this.page.waitForEvent('download');
     await this.exportButton.click();
     return download;
+  }
+
+  /** Prints the attendance report, or the answer booklet cover labels, of the sheet on screen. */
+  async print(button: Locator): Promise<PrintedSheet[]> {
+    return capturePrintedSheets(this.page, () => button.click());
   }
 
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */

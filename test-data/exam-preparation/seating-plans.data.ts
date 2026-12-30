@@ -28,6 +28,9 @@ export type HallFillOrderCode = 'AS_SELECTED' | 'NAME' | 'CAPACITY';
 /** The labels the screen shows beside the pattern and seed tick boxes, and in the Hall order list. */
 export const PATTERN_LABEL: Record<SeatingPatternCode, string> = { FIT: 'FIT', AB_AB: 'A,B → A,B', BA_BA: 'B,A → B,A', AA_BB: 'A,A → B,B' };
 export const ARRANGEMENT_LABEL: Record<SeatingArrangementCode, string> = { NONE: 'None', BRANCH: 'Branch', SECTION: 'Section', GENDER: 'Gender' };
+/** Mixing the students of a paper: not at all, inside the hall they were given, or over all the halls. */
+export type SeatingShuffleCode = 'NONE' | 'HALL' | 'ALL';
+export const SHUFFLE_LABEL: Record<SeatingShuffleCode, string> = { NONE: 'None', HALL: 'Within each hall', ALL: 'Across all halls' };
 export const HALL_ORDER_LABEL: Record<HallFillOrderCode, string> = { AS_SELECTED: 'As selected', NAME: 'By name', CAPACITY: 'By capacity' };
 
 export interface SeatingPlanSettings {
@@ -80,6 +83,8 @@ export const SEATING_TEXT = {
   unseated: (count: number, short: number) => `${count} student(s) have no seat: the selected halls are ${short} seats short.`,
   /** The question Save asks when some students have no seat (EP-09-R5 says such a plan must not be saved at all). */
   saveAnyway: (count: number) => `${count} student(s) have no seat because the halls are too small. Save anyway?`,
+  /** The question Save asks while the list is narrowed to some of the students. */
+  filterOn: 'A filter is on, so only the filtered students will be in this plan. Save anyway?',
   serverLockedSave: 'This plan is locked. Unlock it before saving changes.',
   serverLockedDelete: 'This plan is locked. Unlock it before deleting it.',
 } as const;
@@ -293,6 +298,18 @@ export const expectedSessionSeating = (session: ExamSessionData): ExpectedSeatin
 /** What a seated cell of the galley says when hovered: "Seat 3: Arun Prasad (731222104001) · QPCS1001". */
 export const seatTitle = (seat: ExpectedSeat): string =>
   `Seat ${seat.seatNo}: ${seat.candidate.student.name} (${seat.candidate.registerNo}) · ${seat.candidate.paperKey}`;
+
+/** What the three printed reports of a plan must say (SeatingPrint.tsx), sheet by sheet. */
+export function expectedSeatingReports(session: ExamSessionData): { title: string; register: string[][]; hallLists: { heading: string; rows: string[][] }[]; charts: { heading: string; seated: string[][]; damaged: number }[] } {
+  const seating = expectedSessionSeating(session);
+  const halls = seating.halls.filter((h) => h.used > 0).map((h) => ({ name: h.hall, seats: seating.seats.filter((s) => s.hall === h.hall).sort((a, b) => a.seatNo - b.seatNo) }));
+  return {
+    title: `End semester exam · ${session.date.split('-').reverse().join('-')} ${session.session === 'FORENOON' ? 'FN' : 'AN'}`,
+    register: [...seating.seats].sort((a, b) => natural(a.candidate.registerNo, b.candidate.registerNo)).map((s) => [s.candidate.registerNo, s.candidate.student.name, s.hall, String(s.seatNo)]),
+    hallLists: halls.map((h) => ({ heading: `${h.name}: students`, rows: h.seats.map((s) => [String(s.seatNo), s.candidate.registerNo, s.candidate.student.name, s.candidate.paperKey]) })),
+    charts: halls.map((h) => ({ heading: `${h.name}: seating chart`, seated: h.seats.map((s) => [String(s.seatNo), s.candidate.registerNo]), damaged: damagedSeatTitles(h.name).length })),
+  };
+}
 
 /** Damaged seats of a hall that carry a number, as the galley titles them ("Seat 2: damaged"). */
 export const damagedSeatTitles = (hallName: string): string[] => {

@@ -7,6 +7,7 @@ import { SEMESTERS } from '../../test-data/setup/subjects.data';
 import { ensureNominalRoll } from '../../utils/ensure/ensureNominalRoll';
 import { currentBatchSemester } from '../../utils/flow/batchSemester';
 import { readAllCellText } from '../../utils/excel';
+import { capturePrintedPage } from '../../utils/print';
 
 /**
  * Student Strength Abstract: how many students sit each end-semester exam, by branch, batch and gender, taken from the
@@ -78,6 +79,16 @@ test.describe(`Student Strength Abstract (RP-01), batch ${BATCH_YEAR}`, () => {
     await expect(report.table).toHaveCount(0);
     await expect(report.excelButton).toBeDisabled();
     await expect(report.pdfButton).toBeDisabled();
+  });
+
+  test('the printed report has every branch line with its count and the total, without the screen\'s buttons', async ({ sharedPage }) => {
+    const report = new StudentStrengthAbstractPage(sharedPage);
+    await report.openCycle(cycleOfSemester(at));
+    const { total } = await report.readCounts();
+    const printed = await capturePrintedPage(sharedPage, () => report.pdfButton.click());
+    for (const line of expectedStrengthOf(at)) expect(printed, `${line.branchName} ${line.batchYear}`).toMatch(new RegExp(`${line.branchName} ${line.batchYear} ${line.male} ${line.female} (\\d+ )?${line.total}\\b`));
+    expect(printed).toContain(`Total ${total.join(' ')}`);
+    expect(printed).not.toContain('Excel');
   });
 
   test('Excel downloads the chosen cycle\'s report with every branch line and the totals', async ({ sharedPage }) => {

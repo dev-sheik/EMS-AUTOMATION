@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import fs from 'fs';
 import path from 'path';
+import type { Download } from '@playwright/test';
 import { BRANCH_CODE, StudentData, SubjectData } from '../test-data';
 
 const GENERATED = path.resolve(__dirname, '../test-data/generated');
@@ -59,6 +60,17 @@ export async function writeStudentImport(fileName: string, year: number, student
   const file = path.join(GENERATED, fileName);
   await workbook.xlsx.writeFile(file);
   return file;
+}
+
+/** The rows of one sheet of a downloaded workbook, each cell as text (an empty cell is ''). */
+export async function readSheetRows(download: Download, sheetName: string): Promise<string[][]> {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.readFile(await download.path());
+  const sheet = workbook.getWorksheet(sheetName);
+  if (!sheet) throw new Error(`${download.suggestedFilename()} has no sheet "${sheetName}"`);
+  const rows: string[][] = [];
+  sheet.eachRow((row) => rows.push(Array.from({ length: sheet.columnCount }, (_, i) => String(row.getCell(i + 1).text ?? '').trim())));
+  return rows;
 }
 
 /** Every cell of every sheet as text, for "does the export contain X" checks. */

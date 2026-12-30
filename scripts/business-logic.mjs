@@ -50,6 +50,7 @@ export const SPEC_TO_LOGIC = {
   'tests/exam-preparation/12-end-semester-attendance.spec.ts': ['exam-preparation', 'end-semester-attendance', 'EP-13'],
   'tests/exam-preparation/13-dummy-numbering.spec.ts': ['exam-preparation', 'dummy-numbering', 'EP-14'],
   'tests/exam-preparation/14-internal-marks-processing.spec.ts': ['exam-preparation', 'internal-marks-processing', 'EP-15'],
+  'tests/exam-preparation/15-question-paper-template.spec.ts': ['exam-preparation', 'qp-template', 'EP-16'],
   'tests/results/01-theory-mark-entry.spec.ts': ['results', 'theory-mark-entry', 'RS-05'],
   'tests/results/02-practical-mark-entry.spec.ts': ['results', 'practical-mark-entry', 'RS-06'],
   'tests/results/03-final-mark-review.spec.ts': ['results', 'mark-entry', 'RS-04'],
@@ -61,7 +62,6 @@ export const SPEC_TO_LOGIC = {
 
 /** Modules the automation exercises without a spec of their own (full flow, page objects only). */
 export const FLOW_ONLY_LOGIC = [
-  ['exam-preparation', 'qp-template', 'EP-16', '(default template only, via Theory Mark Entry)'],
   ['setup', 'academic-masters', 'SU-17', 'pages/setup/EntitySettingPage.ts'],
 ];
 

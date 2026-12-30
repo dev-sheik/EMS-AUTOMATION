@@ -7,6 +7,7 @@ import { EXTERNAL_MARKS_TEXT, PracticalSheet, VALUATION_SESSION, practicalSheets
 import { StaffData } from '../../test-data/setup/staff.data';
 import { onceConfirm } from '../../utils/confirm';
 import { chooseStaff } from '../../utils/staffPicker';
+import { PrintedSheet, capturePrintedSheets } from '../../utils/print';
 import { BasePage } from '../BasePage';
 import { readRows } from '../../utils/table';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
@@ -147,6 +148,12 @@ export class PracticalMarkEntryPage extends BasePage {
       )
       .toEqual(sheet.students.map((s) => `${s.line.registerNo}: ${s.valMark}`));
     expect(await this.isLocked(), `${sheet.subject.code} (${sheet.branch}) must be uploaded and locked`).toBe(true);
+  }
+
+  /** Prints the sheet on screen: the attendance sheet the hall signs, or the mark statement the examiners sign. */
+  async print(what: 'attendance' | 'statement'): Promise<PrintedSheet> {
+    const [sheet] = await capturePrintedSheets(this.page, () => this.page.getByRole('button', { name: `Print ${what}`, exact: true }).click());
+    return sheet as PrintedSheet;
   }
 
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */

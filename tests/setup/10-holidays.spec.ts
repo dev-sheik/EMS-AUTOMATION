@@ -191,4 +191,14 @@ test.describe(`Holidays (SU-11), batch ${BATCH_YEAR}, year ${year}`, () => {
       await holidays.removeIfPresent(temporary.date);
     }
   });
+
+  test('the printed list has every holiday of the year in date order with its day, nature and hours', async ({ holidaysPage: holidays }) => {
+    await holidays.open();
+    const listed = await holidays.listedDates();
+    const printed = await holidays.printList();
+    expect(printed.headings).toEqual(['List of Holidays', `Year ${year}`]);
+    expect(printed.rows.map((r) => r[1])).toEqual(listed.map(displayDate));
+    expect(printed.rows.map((r) => r[0])).toEqual(listed.map((_, i) => String(i + 1)));
+    for (const h of HOLIDAYS) expect(printed.rows.map((r) => r.slice(1))).toContainEqual([displayDate(h.date), weekdayOf(h.date), h.nature, hoursText(h)]);
+  });
 });

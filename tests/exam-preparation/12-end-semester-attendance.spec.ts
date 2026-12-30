@@ -4,6 +4,7 @@ import { cycleOfSemester, shortDate } from '../../test-data';
 import {
   ATTENDANCE_TEXT,
   absenteesExportTitle,
+  absenteesOf,
   arrearPapers,
   attendancePapers,
   type AttendancePaperPlan,
@@ -12,7 +13,7 @@ import {
 import { EndSemesterAttendancePage } from '../../pages/exam-preparation/EndSemesterAttendancePage';
 import { ensureExamTimetable } from '../../utils/ensure/ensureExamTimetable';
 import { currentBatchSemester } from '../../utils/flow/batchSemester';
-import { readAllCellText } from '../../utils/excel';
+import { readAllCellText, readSheetRows } from '../../utils/excel';
 
 /**
  * End Semester Attendance for semester 1 of batch 2022 (END SEMESTER NOV/DEC 2022): the invigilators' sheets of every
@@ -77,6 +78,43 @@ test.describe(`End Semester Attendance (EP-13), batch ${BATCH_YEAR}, semester ${
     await att.choosePaper(first.qpCode);
     await att.expectHallChoice();
     await att.expectSheet(first);
+  });
+
+  test('the printed attendance report lists every student of the paper as present or absent, with the totals', async ({ sharedPage }) => {
+    const att = new EndSemesterAttendancePage(sharedPage);
+    await att.openSemester(SEMESTER);
+    await att.choosePaper(first.qpCode);
+    const sheets = await att.print(att.printReportButton);
+    expect(sheets).toHaveLength(1);
+    expect(sheets[0]?.text).toContain('Attendance report');
+    expect(sheets[0]?.text).toContain(`Question paper: ${first.qpCode} · ${first.subject.name} · ${shortDate(first.timetable?.examDate ?? '')}`);
+    expect(sheets[0]?.text).toContain(`Registered: ${first.students.length} · Present: ${first.students.length} · Absent: 0`);
+    expect(sheets[0]?.rows.map((r) => r.slice(0, 4))).toEqual(first.students.map((s, i) => [String(i + 1), s.registerNo, s.student.name, 'Present']));
+    // Nobody is absent, so there is no list of absentees to print or export.
+    await expect(att.printAbsenteesButton).toBeDisabled();
+    await expect(att.exportAbsenteesButton).toBeDisabled();
+  });
+
+  test('a paper with an absentee prints and exports the list of absentees, with nobody else on it', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'EP-13-R5' });
+    const EXAM = 2;
+    const paper = attendancePapers(EXAM).find((p) => absenteesOf(p).length > 0) as AttendancePaperPlan;
+    // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+    test.skip((batchSemester ?? 0) <= EXAM, `exam ${EXAM} (the first with an absentee) is not over yet`);
+    const absentees = absenteesOf(paper);
+    const att = new EndSemesterAttendancePage(sharedPage);
+    await att.openSemester(EXAM);
+    await att.choosePaper(paper.qpCode);
+    const [sheet] = await att.print(att.printAbsenteesButton);
+    expect(sheet?.text).toContain('Absentees');
+    expect(sheet?.text).toContain(`Registered: ${paper.students.length} · Present: ${paper.students.length - absentees.length} · Absent: ${absentees.length}`);
+    expect(sheet?.rows.map((r) => r.slice(0, 3))).toEqual(absentees.map((s, i) => [String(i + 1), s.registerNo, s.student.name]));
+
+    const download = await att.exportAbsentees();
+    expect(download.suggestedFilename()).toBe(ATTENDANCE_TEXT.exportFile);
+    const rows = await readSheetRows(download, 'Absentees');
+    expect(rows[0]?.[0]).toBe(absenteesExportTitle(paper.timetable as NonNullable<AttendancePaperPlan['timetable']>));
+    expect(rows.filter((r) => /^\d+$/.test(r[0] ?? '')).map((r) => r.slice(1, 3))).toEqual(absentees.map((s) => [s.registerNo, s.student.name]));
   });
 
   test('the date and session filters narrow the papers', async ({ sharedPage }) => {

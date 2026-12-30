@@ -1,6 +1,6 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
-import { cycleOfSemester } from '../../test-data';
+import { cycleOfSemester, shortDate } from '../../test-data';
 import { INTERNAL_TESTS, INTERNAL_TEST_LEVEL } from '../../test-data/setup/internal-test-settings.data';
 import {
   addDays,
@@ -20,6 +20,7 @@ import { ensureNominalRollPrerequisites } from '../../utils/ensure/ensureNominal
 import { currentBatchSemester } from '../../utils/flow/batchSemester';
 import { onceConfirm } from '../../utils/confirm';
 import { readAllCellText } from '../../utils/excel';
+import { capturePrintedPage } from '../../utils/print';
 
 /**
  * Internal Test Timetable for semester 1 of batch 2022 (2022 · Odd semester): the dates of every paper of the two
@@ -213,6 +214,18 @@ test.describe(`Internal Test Timetable (EP-08), batch ${BATCH_YEAR}, semester ${
     }
     await tt.openTest(SEMESTER, MODEL);
     await tt.expectEntries(model, SEMESTER);
+  });
+
+  test('the printed timetable has the test\'s heading and every paper with its date, without the screen\'s buttons', async ({ sharedPage }) => {
+    const tt = new InternalTestTimetablePage(sharedPage);
+    await tt.openTest(SEMESTER, CIA1);
+    const printed = await capturePrintedPage(sharedPage, () => tt.printButton.click());
+    expect(printed).toContain(`${CIA1.name} timetable · ${cycle.name} · batch ${BATCH_YEAR} · semester ${SEMESTER}`);
+    for (const e of cia1) {
+      expect(printed, `${e.subject.code} on paper`).toContain(e.subject.code);
+      expect(printed, `${e.subject.code}'s date on paper`).toContain(shortDate(e.date));
+    }
+    for (const button of ['Fill dates', 'Export']) expect(printed, `"${button}" is not printed`).not.toContain(button);
   });
 
   test('Export downloads the test\'s timetable with every paper, its day and session', async ({ sharedPage }) => {

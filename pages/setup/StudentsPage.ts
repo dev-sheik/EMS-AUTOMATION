@@ -332,6 +332,13 @@ export class StudentsPage extends BasePage {
     return download;
   }
 
+  async exportAllBranches(): Promise<Download> {
+    await this.moreActions.click();
+    const download = this.page.waitForEvent('download');
+    await this.page.getByRole('menuitem', { name: 'Export all branches to Excel' }).click();
+    return download;
+  }
+
   /* ---------- register numbers ---------- */
 
   async openRegisterNumbers(): Promise<void> {

@@ -1,6 +1,6 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
-import { BRANCH_CODE, cycleOfSemester, expectedQpLines, unregisteredSubjects } from '../../test-data';
+import { BRANCH_CODE, autoQpCodeOf, cycleOfSemester, expectedQpLines, unregisteredSubjects } from '../../test-data';
 import { ensureNominalRoll } from '../../utils/ensure/ensureNominalRoll';
 import { currentBatchSemester } from '../../utils/flow/batchSemester';
 import { onceConfirm } from '../../utils/confirm';
@@ -96,6 +96,44 @@ test.describe(`Question Paper Code Assignment (EP-04), batch ${BATCH_YEAR}, seme
     await qp.clearButton.click();
     for (const l of lines) await expect(qp.codeBox(l)).toHaveValue('');
     await qp.expectSummary(lines.length, lines.length, lines.length);
+
+    await qp.cancelButton.click();
+    await qp.expectLines(lines);
+    await qp.openSemester(SEMESTER);
+    await qp.expectLines(lines);
+  });
+
+  test('Auto-generate asks first, fills only the blank codes in the pattern year, O/E, department, semester and serial, and stores nothing until Save', async ({ qpCodesPage: qp }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'EP-04-R4 (DRAFT)' }, { type: 'rule', description: 'EP-04-R2 (DRAFT)' });
+    await qp.openSemester(SEMESTER);
+    // Every code is there, so there is nothing to generate.
+    await expect(qp.autoGenerateButton).toBeDisabled();
+
+    // All codes cleared on screen, and one typed by hand.
+    onceConfirm(qp.page, (d) => d.accept());
+    await qp.clearButton.click();
+    await expect(qp.codeBox(first)).toHaveValue('');
+    const typed = 'HANDMADE1';
+    await qp.codeBox(first).fill(typed);
+
+    let asked = '';
+    const cancelled = onceConfirm(qp.page, (d) => {
+      asked = d.message();
+      return d.dismiss();
+    });
+    await qp.autoGenerateButton.click();
+    await cancelled;
+    expect(asked).toContain(`Generate the question paper codes of the ${lines.length - 1} subject codes shown without one?`);
+    expect(asked).toContain('Codes already typed are kept.');
+    await expect(qp.codeBox(second)).toHaveValue('');
+
+    onceConfirm(qp.page, (d) => d.accept());
+    await qp.autoGenerateButton.click();
+    const expected = lines.map((l) => (l === first ? typed : autoQpCodeOf(l.subject, SEMESTER)));
+    expect(new Set(expected).size, 'every subject code has a question paper code of its own').toBe(lines.length);
+    for (const [i, l] of lines.entries()) await expect(qp.codeBox(l)).toHaveValue(expected[i] as string);
+    await expect(qp.status).toHaveText('EDITING');
+    await expect(qp.autoGenerateButton).toBeDisabled();
 
     await qp.cancelButton.click();
     await qp.expectLines(lines);

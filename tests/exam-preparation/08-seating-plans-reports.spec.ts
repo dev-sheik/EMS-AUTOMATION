@@ -11,11 +11,14 @@ import {
   type ExamSessionData,
   damagedSeatTitles,
   expectedSeating,
+  expectedSeatingReports,
   expectedSessionSeating,
   seatingRuleBreaks,
+  planOf,
   seatingSessions,
   sessionStudents,
 } from '../../test-data/exam-preparation/seating-plans.data';
+import type { GalleySeat } from '../../pages/exam-preparation/SeatingPlansReportsPage';
 import { onceConfirm } from '../../utils/confirm';
 
 /**
@@ -38,6 +41,14 @@ const slot = (s: ExamSessionData) => `${s.date} ${s.session}`;
 /** The first session previewed in the short hall alone: who gets a seat and who does not. */
 const short = expectedSeating(sessionStudents(first), SHORT_PLAN, first.papers.map((p) => p.qpCode));
 const firstUnseated = short.unseated.map((s) => s.registerNo)[0] as string;
+
+const plan = planOf(first);
+const paperOrder = first.papers.map((p) => p.qpCode);
+/** Which paper is written on which seat, whoever sits there. */
+const papersBySeat = (seats: readonly GalleySeat[]) => seats.map((s) => `${s.hall} ${s.seatNo}: ${s.paperKey}`).sort();
+/** Who sits in which hall, whatever the seat. */
+const hallOfStudent = (seats: readonly GalleySeat[]) => seats.map((s) => `${s.registerNo}: ${s.hall}`).sort();
+const whoSitsWhere = (seats: readonly GalleySeat[]) => seats.map((s) => `${s.hall} ${s.seatNo}: ${s.registerNo}`).sort();
 
 /** Opens the screen; skips the test while the batch has not sat the semester yet. */
 async function openOrSkip(seating: SeatingPlansReportsPage): Promise<void> {
@@ -130,6 +141,151 @@ test.describe('Seating Plans and Reports (EP-09)', () => {
 
     await seating.openSession(SEMESTER, first.date, first.session);
     seating.expectSavedPlan(expectedSessionSeating(first));
+  });
+
+  test('the pattern, the grouping and the paper order change the seats at once, Undo takes each change back, and nothing is saved', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'EP-09-R3' }, { type: 'rule', description: 'EP-09-R4 (DRAFT)' });
+    const seating = new SeatingPlansReportsPage(sharedPage);
+    await openOrSkip(seating);
+    await seating.openSession(SEMESTER, first.date, first.session);
+    // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+    test.skip(seating.savedLocked, `the plan of ${slot(first)} is locked, so its seats cannot be changed on screen`);
+    await expect(seating.undoButton).toBeDisabled();
+    await expect(seating.resetOrderButton).toBeDisabled();
+
+    const students = sessionStudents(first);
+    for (const pattern of ['BA_BA', 'AA_BB', 'FIT'] as const) {
+      await seating.patternBox(pattern).click();
+      await expect(seating.patternBox(pattern)).toBeChecked();
+      await seating.expectGalley(expectedSeating(students, { ...plan, pattern }, paperOrder));
+      await expect(seating.status).toHaveText('EDITING');
+      await seating.undoButton.click();
+      await expect(seating.patternBox(plan.pattern)).toBeChecked();
+      await seating.expectGalley(expectedSessionSeating(first));
+    }
+
+    await seating.seedBox('GENDER').click();
+    await seating.expectGalley(expectedSeating(students, { ...plan, arrangement: 'GENDER' }, paperOrder));
+    await seating.undoButton.click();
+
+    // The second paper moved before the first one takes the first seat of every bench.
+    const [a, b, ...others] = paperOrder as [string, string, ...string[]];
+    await seating.movePaperUp(b);
+    await seating.expectGalley(expectedSeating(students, plan, [b, a, ...others]));
+    await seating.resetOrderButton.click();
+    await seating.expectGalley(expectedSessionSeating(first));
+
+    await seating.openSession(SEMESTER, first.date, first.session);
+    seating.expectSavedPlan(expectedSessionSeating(first));
+  });
+
+  test('with Auto-update off the seats stay as they are until Run is chosen', async ({ sharedPage }) => {
+    const seating = new SeatingPlansReportsPage(sharedPage);
+    await openOrSkip(seating);
+    await seating.openSession(SEMESTER, first.date, first.session);
+    // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+    test.skip(seating.savedLocked, `the plan of ${slot(first)} is locked, so its seats cannot be changed on screen`);
+    await seating.autoUpdateBox.uncheck();
+    await seating.runButton.click();
+    await expect(seating.staleNote).toHaveCount(0);
+
+    await seating.patternBox('BA_BA').click();
+    await expect(seating.staleNote).toBeVisible();
+    await seating.expectGalley(expectedSessionSeating(first));
+    await seating.runButton.click();
+    await expect(seating.staleNote).toHaveCount(0);
+    await seating.expectGalley(expectedSeating(sessionStudents(first), { ...plan, pattern: 'BA_BA' }, paperOrder));
+
+    await seating.openSession(SEMESTER, first.date, first.session);
+    await expect(seating.autoUpdateBox).toBeChecked();
+    seating.expectSavedPlan(expectedSessionSeating(first));
+  });
+
+  test('Shuffle mixes the students of a paper inside their hall or over all halls; every seat keeps its paper, and Undo brings back the same mix', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'EP-09-R1' }, { type: 'rule', description: 'EP-09-R3' }, { type: 'rule', description: 'EP-09-R4 (DRAFT)' });
+    const seating = new SeatingPlansReportsPage(sharedPage);
+    await openOrSkip(seating);
+    await seating.openSession(SEMESTER, first.date, first.session);
+    // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+    test.skip(seating.savedLocked, `the plan of ${slot(first)} is locked, so its seats cannot be changed on screen`);
+    await seating.expectGalley(expectedSessionSeating(first));
+    const saved = await seating.shownSeats();
+    expect(saved).toHaveLength(seating.writerIds.length);
+    await expect(seating.reshuffleButton).toBeDisabled();
+    /** The seats once they differ from the ones before. */
+    const mixedSince = async (before: GalleySeat[]) => {
+      await expect.poll(async () => whoSitsWhere(await seating.shownSeats()), { message: 'the students must be mixed' }).not.toEqual(whoSitsWhere(before));
+      return seating.shownSeats();
+    };
+
+    // Within each hall: everyone stays in their hall, on a seat of their own paper.
+    await seating.shuffleBox('HALL').click();
+    const inHall = await mixedSince(saved);
+    expect(papersBySeat(inHall)).toEqual(papersBySeat(saved));
+    expect(hallOfStudent(inHall)).toEqual(hallOfStudent(saved));
+
+    await seating.reshuffleButton.click();
+    const again = await mixedSince(inHall);
+    expect(papersBySeat(again)).toEqual(papersBySeat(saved));
+    expect(hallOfStudent(again)).toEqual(hallOfStudent(saved));
+    await seating.undoButton.click();
+    await expect.poll(async () => whoSitsWhere(await seating.shownSeats()), { message: 'Undo must bring back the mix before' }).toEqual(whoSitsWhere(inHall));
+
+    // Across all halls: still one seat each and the same paper on every seat, but anywhere.
+    await seating.shuffleBox('ALL').click();
+    const everywhere = await mixedSince(inHall);
+    expect(papersBySeat(everywhere)).toEqual(papersBySeat(saved));
+    expect(everywhere.map((s) => s.registerNo).sort()).toEqual(saved.map((s) => s.registerNo).sort());
+
+    // Reports are of the saved plan, so an unsaved one cannot be printed.
+    for (const report of [seating.hallChartsButton, seating.registerListButton, seating.hallListsButton]) await expect(report).toBeDisabled();
+
+    await seating.shuffleBox('NONE').click();
+    await seating.expectGalley(expectedSessionSeating(first));
+    await seating.openSession(SEMESTER, first.date, first.session);
+    seating.expectSavedPlan(expectedSessionSeating(first));
+  });
+
+  test('a list narrowed to one department is not saved without asking, and Cancel keeps everybody\'s seat', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'EP-09-R1' });
+    const seating = new SeatingPlansReportsPage(sharedPage);
+    await openOrSkip(seating);
+    await seating.openSession(SEMESTER, first.date, first.session);
+    // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+    test.skip(seating.savedLocked, `the plan of ${slot(first)} is locked`);
+    const department = first.papers[0]!.students[0]!.branchName;
+    const theirs = sessionStudents(first).filter((s) => s.branchName === department);
+    await seating.branchFilter.selectOption(department);
+    await seating.expectGalley(expectedSeating(theirs, plan, paperOrder));
+    const attempt = await seating.attemptSaveDeclining();
+    expect(attempt).toEqual({ saveEnabled: true, question: SEATING_TEXT.filterOn, saveSent: false });
+
+    await seating.openSession(SEMESTER, first.date, first.session);
+    seating.expectSavedPlan(expectedSessionSeating(first));
+  });
+
+  test('the printed hall charts, register list and hall-wise lists show every student in the saved hall and seat', async ({ sharedPage }) => {
+    const seating = new SeatingPlansReportsPage(sharedPage);
+    await openOrSkip(seating);
+    await seating.openSession(SEMESTER, first.date, first.session);
+    const expected = expectedSeatingReports(first);
+
+    const register = await seating.printReport(seating.registerListButton);
+    expect(register.map((s) => s.heading)).toEqual(['Register number, hall and seat']);
+    expect(register[0]!.lines[0]).toBe(expected.title);
+    expect(register[0]!.rows).toEqual(expected.register);
+
+    const lists = await seating.printReport(seating.hallListsButton);
+    expect(lists.map((s) => ({ heading: s.heading, rows: s.rows }))).toEqual(expected.hallLists);
+
+    const charts = await seating.printReport(seating.hallChartsButton);
+    expect(
+      charts.map((s) => ({
+        heading: s.heading,
+        seated: s.boxes.filter(([, who]) => who !== '' && who !== 'X').sort((x, y) => Number(x[0]) - Number(y[0])),
+        damaged: s.boxes.filter(([, who]) => who === 'X').length,
+      })),
+    ).toEqual(expected.charts);
   });
 
   // Last on purpose: it fails until the app follows EP-09-R5 (a known app gap), and a failure stops the serial tests after it.

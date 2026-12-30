@@ -12,6 +12,7 @@ import {
   paperNameText,
 } from '../../test-data/exam-preparation/end-semester-attendance.data';
 import type { EnsureResult } from '../setup/ProgrammesBranchesPage';
+import { PrintedSheet, capturePrintedSheets } from '../../utils/print';
 import { PaperScreenPage } from './PaperScreenPage';
 import { expectRows } from '../../utils/table';
 
@@ -149,6 +150,11 @@ export class EndSemesterAttendancePage extends PaperScreenPage {
 
   async exportAbsentees(): Promise<Download> {
     return this.download(this.exportAbsenteesButton);
+  }
+
+  /** Prints the attendance report, or the list of absentees, of the paper on screen. */
+  async print(button: Locator): Promise<PrintedSheet[]> {
+    return capturePrintedSheets(this.page, () => button.click());
   }
 
   /* ---------- ensure: create when missing, otherwise verify and move on ---------- */

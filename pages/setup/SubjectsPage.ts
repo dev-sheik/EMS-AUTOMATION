@@ -1,5 +1,5 @@
 import { Download, Locator, Page, expect } from '@playwright/test';
-import { BATCH2022, BranchCode, SubjectData, subjectsOf } from '../../test-data';
+import { BATCH2022, BranchCode, OutcomeData, SubjectData, subjectsOf } from '../../test-data';
 import { writeSubjectImport } from '../../utils/excel';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
@@ -226,7 +226,77 @@ export class SubjectsPage extends BasePage {
     await this.closeImportDialog();
   }
 
+  /* ---------- course outcomes (CO1, CO2, ... with their programme outcomes and Bloom's level) ---------- */
+
+  get addOutcomeButton(): Locator {
+    return this.page.getByRole('button', { name: 'Add the next course outcome', exact: true });
+  }
+
+  get removeOutcomeButton(): Locator {
+    return this.page.getByRole('button', { name: 'Remove the selected outcome', exact: true });
+  }
+
+  outcomePick(n: number): Locator {
+    return this.page.getByRole('radio', { name: `Select CO${n}`, exact: true });
+  }
+
+  /** Adds one outcome after those already there. */
+  async addOutcome(o: OutcomeData): Promise<void> {
+    const n = (await this.shownOutcomes()).length + 1;
+    await this.addOutcomeButton.click();
+    await this.page.getByLabel(`PO mapping of CO${n}`, { exact: true }).fill(o.poMapping);
+    await this.page.getByLabel(`BT level of CO${n}`, { exact: true }).selectOption(o.btLevel);
+  }
+
+  /** The outcomes on the form, in order (CO1 first). */
+  async shownOutcomes(): Promise<OutcomeData[]> {
+    const mappings = await this.page.getByLabel(/^PO mapping of CO\d+$/).evaluateAll((boxes) => boxes.map((b) => (b as HTMLInputElement).value));
+    const levels = await this.page.getByLabel(/^BT level of CO\d+$/).evaluateAll((boxes) => boxes.map((b) => (b as HTMLSelectElement).value));
+    return mappings.map((poMapping, i) => ({ poMapping, btLevel: levels[i] ?? '' }));
+  }
+
+  /* ---------- migration to another year / course ---------- */
+
+  /** Opens "Subjects migration" for the branch on screen; every subject starts as Yes with its own code. */
+  async openMigration(): Promise<void> {
+    await this.moreActions.click();
+    await this.page.getByRole('menuitem', { name: 'Migrate subjects to another year / course' }).click();
+    await expect(this.importDialog.getByText('Subjects migration')).toBeVisible();
+    await expect(this.importDialog.getByText('Loading…')).toHaveCount(0);
+  }
+
+  /** Chooses where the subjects go. */
+  async migrateTo(branch: BranchCode, batch: number): Promise<void> {
+    const course = this.importDialog.getByLabel('Migrate to course', { exact: true });
+    await this.importDialog.getByLabel('Migrate to year', { exact: true }).fill(String(batch));
+    await course.selectOption((await course.locator('option', { hasText: BRANCH_NAME[branch] }).first().getAttribute('value')) as string);
+  }
+
+  migrateSwitch(code: string): Locator {
+    return this.importDialog.getByRole('switch', { name: `Migrate ${code}`, exact: true });
+  }
+
+  newCodeBox(code: string): Locator {
+    return this.importDialog.getByLabel(`New code for ${code}`, { exact: true });
+  }
+
+  /** The row of a subject in the dialog, with the problem written under its new code. */
+  migrationRow(code: string): Locator {
+    return this.importDialog.getByRole('row').filter({ has: this.page.getByLabel(`New code for ${code}`, { exact: true }) });
+  }
+
+  get migrateButton(): Locator {
+    return this.importDialog.getByRole('button', { name: /^Migrate \d+ subjects?$/ });
+  }
+
   /* ---------- export ---------- */
+
+  async exportAllBranches(): Promise<Download> {
+    await this.moreActions.click();
+    const download = this.page.waitForEvent('download');
+    await this.page.getByRole('menuitem', { name: 'Export all branches to Excel' }).click();
+    return download;
+  }
 
   async exportBranch(): Promise<Download> {
     await this.moreActions.click();
