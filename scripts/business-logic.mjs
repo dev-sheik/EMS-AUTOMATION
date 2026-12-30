@@ -115,10 +115,21 @@ function show(arg) {
   const c = counts(text);
   console.log(`=== ${code} · logic/${menu}/${key}.md · ${c.confirmed} CONFIRMED, ${c.draft} DRAFT, ${c.questions} open question(s) ===\n`);
   console.log(text);
+  showAnswers(dir, code);
   // The shared rules this module refers to, so the whole picture is in one read.
   for (const [shared, sharedKey] of Object.entries(SHARED)) {
     if (menu !== 'shared' && text.includes(shared)) console.log(`\n=== referenced shared rules: ${shared} · logic/shared/${sharedKey}.md ===\n\n${read(dir, 'shared', sharedKey) ?? '(not written yet)'}`);
   }
+}
+
+/** What the client answered on the business-logic app's page "Questions for the college", for one module's open questions. */
+function showAnswers(dir, code) {
+  const file = path.join(dir, 'questions', 'answers.json');
+  if (!fs.existsSync(file)) return;
+  const given = Object.entries(JSON.parse(fs.readFileSync(file, 'utf8'))).filter(([id]) => id.startsWith(`${code}-Q`));
+  if (given.length === 0) return;
+  console.log(`\n=== the client's answers for ${code} (questions/answers.json; "npm run questions" there lists those not yet rules) ===\n`);
+  for (const [id, a] of given) console.log(`${id} (${a.answeredOn}): ${[...a.choices, ...(a.other ? [`Other: ${a.other}`] : [])].join('; ') || '(no answer yet)'}${a.note ? ` · note: ${a.note}` : ''}`);
 }
 
 function check() {
