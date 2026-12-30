@@ -144,6 +144,12 @@ export const TEMPORARY_STAFF: StaffData = staff(90, {
   name: 'Temporary Staff', code: 'TMPSTF1', gender: 'Female', loginId: 'tmpstaff', department: CSE, preferences: [],
 });
 
+/** The details of a staff member that only users with Full access to Staff may see (SU-07-R7), by the form's field name. */
+export const PRIVATE_STAFF_FIELDS = [
+  'collegeAddress', 'collegePin', 'collegePhone', 'collegeEmail', 'residentialAddress', 'residentialPin', 'residentialPhone', 'residentialEmail',
+  'bankAccountNumber', 'bankAccountName', 'bankName', 'bankBranch', 'ifscCode',
+] as const satisfies readonly (keyof StaffData)[];
+
 /** Two staff loaded through the Excel import (and removed again afterwards). */
 export const IMPORTED_STAFF: readonly Pick<StaffData, 'name' | 'code' | 'category' | 'gender' | 'department' | 'loginId'>[] = [
   { name: 'Import Staff One', code: 'TMPIMP1', category: 'Internal', gender: 'Male', department: CSE, loginId: 'tmpimp1' },

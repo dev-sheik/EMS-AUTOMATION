@@ -105,6 +105,23 @@ export const SAMPLE_RATE = 250;
 export const EMAIL_PASSWORD = 'Mail-Pass-2022!';
 export const PASSWORD_MASK = '••••••••';
 
+/** The two signatures: the setting's key (the id of its file box), its label, its print switch, and the title under it on the grade sheet. */
+export const SIGNATURES = {
+  principal: {
+    key: 'institution.principalSignature',
+    label: "Principal's signature",
+    printSwitch: "Use the Principal's signature in mark statement printing",
+    title: 'Principal',
+  },
+  controller: {
+    key: 'institution.coeSignature',
+    label: "Controller of Examinations' signature",
+    printSwitch: "Use the Controller's signature in mark statement printing",
+    title: 'Controller of Examinations',
+  },
+} as const;
+export type SignatureData = (typeof SIGNATURES)[keyof typeof SIGNATURES];
+
 /** A 1x1 transparent PNG, used for the logo upload. */
 export const LOGO_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';

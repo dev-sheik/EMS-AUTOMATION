@@ -50,6 +50,15 @@ export class StaffPage extends BasePage {
     await expect(this.newButton).toBeVisible();
   }
 
+  /** Opens the screen as a user who may only read it: there is no "New staff" button to wait for. */
+  async openToRead(): Promise<void> {
+    const loaded = this.page.waitForResponse((r) => r.url().includes('/api/staff') && r.request().method() === 'GET');
+    await this.goto();
+    await loaded;
+    await expect(this.search).toBeVisible();
+    await expect(this.page.getByText('Loading…')).toHaveCount(0);
+  }
+
   /* ---------- the list ---------- */
 
   staffButton(name: string): Locator {

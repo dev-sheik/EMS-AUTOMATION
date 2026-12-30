@@ -1,10 +1,13 @@
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
+import { InstitutionSettingsPage } from '../../pages/setup/InstitutionSettingsPage';
 import { ConsolidatedGradeSheetPage } from '../../pages/results/ConsolidatedGradeSheetPage';
 import { type PublishedThrough, expectedGradeSheets, notClearedWarning } from '../../test-data/results/grade-sheet.data';
 import { EXAM_SETTINGS } from '../../test-data/setup/exam-settings.data';
+import { SIGNATURES } from '../../test-data/setup/institution.data';
 import { BATCH2022 } from '../../test-data/setup/programmes-branches.data';
 import { resultsPublishedThrough } from '../../utils/flow/resultsPublished';
+import { plainPicture } from '../../utils/picture';
 
 /**
  * Consolidated Grade Sheet (UG) of batch 2022: the end of the batch's life. Every expected value (each paper's grade
@@ -116,5 +119,38 @@ test.describe(`Consolidated Grade Sheet (UG) (RS-03), batch ${BATCH_YEAR}`, () =
     for (const s of expectedGradeSheets('ECE', through)) await expect(gs.rowOf(s.registerNo)).toHaveCount(0);
     await gs.show('ECE');
     for (const s of expectedGradeSheets('CSE', through)) await expect(gs.rowOf(s.registerNo)).toHaveCount(0);
+  });
+
+  test("the Controller's signature is on the sheet unless it is switched off, the Principal's only when its box is ticked", async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'SU-12-R5' });
+    const settings = new InstitutionSettingsPage(sharedPage);
+    const gs = new ConsolidatedGradeSheetPage(sharedPage);
+    const { principal, controller } = SIGNATURES;
+    const before = await settings.readSignatures();
+    try {
+      await settings.uploadSignature(principal, plainPicture('principal.png', 300, 100, [160, 30, 30]));
+      await settings.uploadSignature(controller, plainPicture('controller.png', 300, 100, [30, 30, 160]));
+      const principalPicture = (await settings.signaturePicture(principal))!;
+      const controllerPicture = (await settings.signaturePicture(controller))!;
+      await settings.save();
+
+      for (const printed of [
+        { principal: false, controller: true },
+        { principal: true, controller: true },
+        { principal: true, controller: false },
+      ]) {
+        await test.step(`Principal ${printed.principal ? 'ticked' : 'not ticked'}, Controller ${printed.controller ? 'on' : 'off'}`, async () => {
+          await settings.printSignatures(printed);
+          await gs.openBranch('CSE');
+          await gs.choose(expectedGradeSheets('CSE', through)[0]!.registerNo);
+          for (const [s, on, picture] of [[principal, printed.principal, principalPicture], [controller, printed.controller, controllerPicture]] as const) {
+            const shown = () => gs.signaturePicture(s.title).evaluateAll((pictures) => pictures.map((p) => p.getAttribute('src')));
+            await expect.poll(shown, s.label).toEqual(on ? [picture] : []);
+          }
+        });
+      }
+    } finally {
+      await settings.restoreSignatures(before);
+    }
   });
 });

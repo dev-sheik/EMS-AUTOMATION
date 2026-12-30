@@ -1,7 +1,15 @@
 import { Locator, Page, expect } from '@playwright/test';
-import { INSTITUTION_CODE, INSTITUTION_SETTINGS, LOGO_PNG_BASE64 } from '../../test-data';
+import { INSTITUTION_CODE, INSTITUTION_SETTINGS, LOGO_PNG_BASE64, SIGNATURES, type SignatureData } from '../../test-data';
+import { type PictureFile, pictureOfDataUrl } from '../../utils/picture';
 import type { EnsureResult } from './ProgrammesBranchesPage';
 import { SettingsScreenPage } from './SettingsScreenPage';
+
+/** A signature as it was before a test. */
+export interface SavedSignature {
+  signature: SignatureData;
+  picture: string | null;
+  printed: boolean;
+}
 
 /** Institution Settings (SU-12): five groups listed on the left, the selected one on the right. */
 export class InstitutionSettingsPage extends SettingsScreenPage {
@@ -66,6 +74,56 @@ export class InstitutionSettingsPage extends SettingsScreenPage {
     await this.openFresh('Institution details');
     await expect(this.logoPicture(label)).toBeVisible();
     return 'created';
+  }
+
+  /* ---------- signatures ---------- */
+
+  /** The picture shown for a signature, as the app keeps it (a data URL), or null when there is none. */
+  async signaturePicture(s: SignatureData): Promise<string | null> {
+    const picture = this.logoPicture(s.label);
+    return (await picture.count()) === 0 ? null : picture.getAttribute('src');
+  }
+
+  /** "Remove" of one signature: the file box's neighbour. */
+  removeSignatureButton(s: SignatureData): Locator {
+    return this.logoInput(s.key).locator('xpath=..').getByRole('button', { name: 'Remove', exact: true });
+  }
+
+  async uploadSignature(s: SignatureData, file: PictureFile): Promise<void> {
+    const before = await this.signaturePicture(s);
+    await this.logoInput(s.key).setInputFiles(file);
+    await expect.poll(() => this.signaturePicture(s), `the new ${s.label} is shown`).not.toBe(before);
+  }
+
+  /** Both signatures and whether each is printed, to put back after a test (`restoreSignatures`). */
+  async readSignatures(): Promise<SavedSignature[]> {
+    await this.openFresh('Institution details');
+    const saved: SavedSignature[] = [];
+    for (const s of Object.values(SIGNATURES)) {
+      saved.push({ signature: s, picture: await this.signaturePicture(s), printed: (await this.read(s.printSwitch)) === true });
+    }
+    return saved;
+  }
+
+  async restoreSignatures(before: readonly SavedSignature[]): Promise<void> {
+    await this.openFresh('Institution details');
+    for (const { signature: s, picture, printed } of before) {
+      const now = await this.signaturePicture(s);
+      if (picture !== now) {
+        if (picture === null) await this.removeSignatureButton(s).click();
+        else await this.uploadSignature(s, pictureOfDataUrl('signature.png', picture));
+      }
+      await this.set(s.printSwitch, printed);
+    }
+    if (await this.saveButton.isEnabled()) await this.save();
+  }
+
+  /** Says which signatures are printed on the grade sheet, and saves. */
+  async printSignatures(printed: { principal: boolean; controller: boolean }): Promise<void> {
+    await this.openFresh('Institution details');
+    await this.set(SIGNATURES.principal.printSwitch, printed.principal);
+    await this.set(SIGNATURES.controller.printSwitch, printed.controller);
+    if (await this.saveButton.isEnabled()) await this.save();
   }
 
   /* ---------- remuneration rates ---------- */

@@ -1,7 +1,8 @@
 import { test, expect } from '../../fixtures/auth.fixture';
-import { EMAIL_PASSWORD, INSTITUTION_SETTINGS, PASSWORD_MASK, SAMPLE_RATE } from '../../test-data';
+import { EMAIL_PASSWORD, INSTITUTION_SETTINGS, PASSWORD_MASK, SAMPLE_RATE, SIGNATURES } from '../../test-data';
 import { BATCH_YEAR } from '../../config';
 import { onceConfirm } from '../../utils/confirm';
+import { brokenPicture, plainPicture, textFile } from '../../utils/picture';
 
 const DETAILS = 'Institution details';
 const ATTENDANCE = 'Attendance calendar';
@@ -60,6 +61,50 @@ test.describe(`Institution Settings (SU-12), batch ${BATCH_YEAR}`, () => {
     await settings.openFresh(DETAILS);
     await settings.uploadLogo(LOGO_LEFT.key, { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('this is not a picture') });
     await expect(settings.alert.first()).toContainText('could not be opened');
+    await expect(settings.saveButton).toBeDisabled();
+  });
+
+  test("the Controller's and the Principal's signatures can be uploaded, changed and removed, and each change is kept", async ({ institutionSettingsPage: settings }) => {
+    const before = await settings.readSignatures();
+    try {
+      for (const [i, s] of Object.values(SIGNATURES).entries()) {
+        await settings.openFresh(DETAILS);
+        await settings.uploadSignature(s, plainPicture('signature.png', 300, 100, [20 + i * 60, 20, 120]));
+        const first = await settings.signaturePicture(s);
+        await settings.save();
+        await settings.openFresh(DETAILS);
+        expect(await settings.signaturePicture(s), `${s.label} after a reload`).toBe(first);
+
+        await settings.uploadSignature(s, plainPicture('new-signature.png', 300, 100, [20 + i * 60, 160, 20]));
+        const second = await settings.signaturePicture(s);
+        await settings.save();
+        await settings.openFresh(DETAILS);
+        expect(await settings.signaturePicture(s), `the changed ${s.label} after a reload`).toBe(second);
+
+        // Cancel brings a removed signature back; Remove and Save takes it away.
+        await settings.removeSignatureButton(s).click();
+        await expect(settings.logoPicture(s.label)).toHaveCount(0);
+        await settings.cancelButton.click();
+        expect(await settings.signaturePicture(s)).toBe(second);
+        await settings.removeSignatureButton(s).click();
+        await settings.save();
+        await settings.openFresh(DETAILS);
+        await expect(settings.logoPicture(s.label)).toHaveCount(0);
+      }
+    } finally {
+      await settings.restoreSignatures(before);
+    }
+  });
+
+  test('a file that is not a picture, or a damaged picture, is refused as a signature', async ({ institutionSettingsPage: settings }) => {
+    await settings.openFresh(DETAILS);
+    const { controller } = SIGNATURES;
+    const before = await settings.signaturePicture(controller);
+    await settings.uploadLogo(controller.key, textFile('signature.txt'));
+    await settings.expectRefusal('"signature.txt" is not supported (text/plain). Only PNG, JPEG and WebP pictures can be uploaded.');
+    await settings.uploadLogo(controller.key, brokenPicture('signature.png'));
+    await settings.expectRefusal('"signature.png" could not be opened.');
+    expect(await settings.signaturePicture(controller)).toBe(before);
     await expect(settings.saveButton).toBeDisabled();
   });
 

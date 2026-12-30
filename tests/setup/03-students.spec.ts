@@ -3,12 +3,14 @@ import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEARS } from '../../config';
 import { InstitutionSettingsPage } from '../../pages/setup/InstitutionSettingsPage';
 import type { StudentsPage } from '../../pages/setup/StudentsPage';
-import { BATCH2022, BranchCode, LATERAL_STUDENTS, expectedRegisterNo, StudentData, studentsOf } from '../../test-data';
+import { BATCH2022, BranchCode, LATERAL_STUDENTS, TEMPORARY_STUDENT as temporary, expectedRegisterNo, StudentData, studentsOf } from '../../test-data';
 import { ensureLateralEntry, lateralExam } from '../../utils/ensure/ensureClasses';
 import { ensureProgrammes } from '../../utils/ensure/ensureProgrammes';
 import { ensureStudents } from '../../utils/ensure/ensureStudents';
 import { waitingForBatch, waitingForExam } from '../../utils/flow/batchSemester';
+import { onceConfirm } from '../../utils/confirm';
 import { readAllCellText, writeStudentImport } from '../../utils/excel';
+import { brokenPicture, photoLikePicture, plainPicture, textFile } from '../../utils/picture';
 
 const { year } = BATCH2022;
 const cse = studentsOf('CSE');
@@ -36,14 +38,6 @@ async function ensureDataSet(studentsPage: StudentsPage): Promise<void> {
     }
   }
 }
-
-const temporary: StudentData = {
-  ...first,
-  admissionNo: 'TMP-E2E-001',
-  name: 'Temporary Student',
-  rollNo: '999',
-  email: 'temporary.student@example.com',
-};
 
 test.describe(`Students (SU-03), batch ${year}`, () => {
   test.describe.configure({ mode: 'serial' });
@@ -207,6 +201,73 @@ test.describe(`Students (SU-03), batch ${year}`, () => {
     }
     await expect(studentsPage.row(temporary.admissionNo)).toHaveCount(0);
     await expect(studentsPage.row(first.admissionNo)).toBeVisible();
+  });
+
+  test('a large phone photo is made passport size and saved with a new student; it can be changed and removed', async ({ studentsPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'SU-03-R12' });
+    await ensureDataSet(studentsPage);
+    const phonePhoto = photoLikePicture('phone-photo.png', 1200, 1600);
+    expect(phonePhoto.buffer.length, 'the photo picked is over 1 MB').toBeGreaterThan(1024 * 1024);
+    try {
+      await studentsPage.removeIfPresent(temporary);
+      await studentsPage.newStudentButton.click();
+      await expect(studentsPage.photoBox).toContainText('No photo');
+      await studentsPage.fillForm(temporary);
+      await studentsPage.choosePhoto(phonePhoto);
+      await expect(studentsPage.photo).toBeVisible();
+      await expect(studentsPage.photoBox).toContainText('The photo is saved with the student.');
+      await studentsPage.save();
+
+      const openAgain = async () => {
+        await studentsPage.open();
+        await studentsPage.show(temporary.branch);
+        await studentsPage.studentButton(temporary.name).click();
+        await expect(studentsPage.admissionNo).toHaveValue(temporary.admissionNo);
+      };
+      // Read back from the server: the whole picture, in passport size.
+      await openAgain();
+      expect(await studentsPage.photoSize()).toEqual({ width: 450, height: 600 });
+
+      // A small picture is kept as it is; the same large one again shows how little is sent.
+      await expect(studentsPage.changePhotoButton).toBeVisible();
+      await studentsPage.uploadPhoto(plainPicture('small-photo.png', 300, 400, [40, 90, 160]));
+      await openAgain();
+      expect(await studentsPage.photoSize()).toEqual({ width: 300, height: 400 });
+      expect(await studentsPage.uploadPhoto(phonePhoto), 'bytes sent for the large photo').toBeLessThan(1024 * 1024);
+
+      const kept = onceConfirm(studentsPage.page, (dialog) => {
+        expect(dialog.message()).toBe('Remove this photo?');
+        return dialog.dismiss();
+      });
+      await studentsPage.removePhotoButton.click();
+      await kept;
+      await expect(studentsPage.photo).toBeVisible();
+
+      const removed = onceConfirm(studentsPage.page, (dialog) => dialog.accept());
+      await studentsPage.removePhotoButton.click();
+      await removed;
+      await expect(studentsPage.photoBox).toContainText('No photo');
+      await openAgain();
+      await expect(studentsPage.uploadPhotoButton).toBeVisible();
+      await expect(studentsPage.photo).toHaveCount(0);
+    } finally {
+      await studentsPage.removeIfPresent(temporary);
+    }
+  });
+
+  test('a file that is not a picture, or a damaged picture, is refused as a photo', async ({ studentsPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'SU-03-R12' });
+    await ensureDataSet(studentsPage);
+    await studentsPage.open();
+    await studentsPage.show('CSE');
+    // On a student not saved yet, so nothing could be saved even if a file were accepted.
+    await studentsPage.newStudentButton.click();
+    await studentsPage.choosePhoto(textFile('notes.txt'));
+    await expect(studentsPage.photoBox.getByRole('alert')).toHaveText('Choose a picture file (JPEG, PNG or WebP).');
+    await studentsPage.choosePhoto(brokenPicture('damaged.png'));
+    await expect(studentsPage.photoBox.getByRole('alert')).toHaveText('That picture could not be read. Try a JPEG or PNG.');
+    await expect(studentsPage.photoBox).toContainText('No photo');
+    await expect(studentsPage.uploadPhotoButton).toBeVisible();
   });
 
   test('the register number screen shows the prefix and says everyone is already numbered', async ({ studentsPage }) => {

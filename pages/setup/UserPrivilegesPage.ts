@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Locator, Page, expect } from '@playwright/test';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
+import { fillSecret } from '../../utils/secret';
 import { APP_USERS, ADMIN_LOGIN_ID, OverrideData, UserData } from '../../test-data/setup/user-privileges.data';
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -167,7 +168,7 @@ export class UserPrivilegesPage extends BasePage {
     await this.name.fill(u.name);
     await this.commencesOn.fill(u.commencesOn);
     await this.expiresOn.fill(u.expiresOn);
-    if (isNew) await this.password.fill(this.throwawayPassword());
+    if (isNew) await fillSecret(this.password, this.throwawayPassword());
     await this.active.setChecked(u.active);
     await this.mustChangePassword.setChecked(u.mustChangePassword);
     await this.anyAddress.check();
@@ -203,7 +204,7 @@ export class UserPrivilegesPage extends BasePage {
     await expect(this.menuToggle('Setup')).toContainText(u.setupVisible);
   }
 
-  /** A valid password nobody knows: accounts made here are never signed in to. */
+  /** A valid password nobody knows; only the Read-only account is ever signed in to with one (utils/readOnlyUser.ts). */
   throwawayPassword(): string {
     return `E2e-${randomBytes(12).toString('base64url')}`;
   }
@@ -218,6 +219,16 @@ export class UserPrivilegesPage extends BasePage {
   async save(): Promise<void> {
     await this.saveButton.click();
     await expect(this.status, `Save failed: ${await this.alert.allTextContents()}`).toHaveText('SAVED');
+  }
+
+  /** Switches an inactive account on with a new password, so it can be signed in to until `restoreUser` switches it off. */
+  async activate(u: UserData, password: string): Promise<void> {
+    await this.open();
+    if ((await this.userButton(u.loginId).count()) === 0) await this.ensureUser(u);
+    await this.select(u.loginId);
+    await fillSecret(this.password, password);
+    await this.active.check();
+    await this.save();
   }
 
   /** Puts an account back to its data-set values after a test changed it (saves only when something differs). */

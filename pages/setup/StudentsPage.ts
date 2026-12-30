@@ -1,6 +1,7 @@
 import { Download, Locator, Page, expect } from '@playwright/test';
 import { BATCH2022, BranchCode, FIRST_LATERAL_SERIAL, INSTITUTION_CODE, LATERAL_STUDENTS, MOVING_STUDENT, StudentData, breakOf, isSampled, studentsOf, expectedRegisterNo } from '../../test-data';
 import { writeStudentImport } from '../../utils/excel';
+import type { PictureFile } from '../../utils/picture';
 import { readRows } from '../../utils/table';
 import { BasePage } from '../BasePage';
 import type { EnsureResult } from './ProgrammesBranchesPage';
@@ -44,6 +45,14 @@ export class StudentsPage extends BasePage {
   readonly email: Locator;
   readonly aadhaar: Locator;
 
+  /** The photo beside the bio data, and the buttons under it (not there for a user who may only read). */
+  readonly photo: Locator;
+  readonly photoBox: Locator;
+  readonly uploadPhotoButton: Locator;
+  readonly changePhotoButton: Locator;
+  readonly removePhotoButton: Locator;
+  private readonly photoFile: Locator;
+
   /** Whichever dialog (import, register numbers) is open. */
   readonly dialog: Locator;
 
@@ -75,6 +84,13 @@ export class StudentsPage extends BasePage {
     this.email = page.getByLabel('Email address', { exact: true });
     this.aadhaar = page.getByLabel('Aadhaar number', { exact: true });
 
+    this.photoBox = page.getByRole('figure');
+    this.photo = page.getByRole('img', { name: 'Student photo', exact: true });
+    this.uploadPhotoButton = this.photoBox.getByRole('button', { name: 'Upload photo', exact: true });
+    this.changePhotoButton = this.photoBox.getByRole('button', { name: 'Change', exact: true });
+    this.removePhotoButton = this.photoBox.getByRole('button', { name: 'Remove', exact: true });
+    this.photoFile = page.getByLabel('Choose student photo', { exact: true });
+
     this.dialog = page.locator('dialog[open]');
   }
 
@@ -84,6 +100,15 @@ export class StudentsPage extends BasePage {
     await this.goto();
     // A page still blank has no "Loading…" either, and the dev server can take longer than 5 s to serve it.
     await expect(this.newStudentButton).toBeVisible({ timeout: 20_000 });
+    await expect(this.page.getByText('Loading…')).toHaveCount(0);
+  }
+
+  /** Opens the screen as a user who may only read it: there is no "New student" button to wait for. */
+  async openToRead(): Promise<void> {
+    const loaded = this.page.waitForResponse((r) => r.request().method() === 'GET' && r.url().includes('/api/students'));
+    await this.goto();
+    await loaded;
+    await expect(this.branchSelect).toBeVisible();
     await expect(this.page.getByText('Loading…')).toHaveCount(0);
   }
 
@@ -223,6 +248,48 @@ export class StudentsPage extends BasePage {
     const accepted = onceConfirm(this.page, (dialog) => dialog.accept());
     await this.deleteButton.click();
     await accepted;
+  }
+
+  /** Deletes a throw-away student if there; used to clean up after tests, whatever happened in them. */
+  async removeIfPresent(student: StudentData): Promise<void> {
+    await this.open();
+    await this.show(student.branch, student.batch);
+    if ((await this.row(student.admissionNo).count()) === 0) return;
+    await this.row(student.admissionNo).getByRole('button').first().click();
+    await expect(this.admissionNo).toHaveValue(student.admissionNo);
+    await this.deleteSelected();
+    await expect(this.row(student.admissionNo)).toHaveCount(0);
+  }
+
+  /** A text box of the form by the name the app gives the field, e.g. "guardianName". */
+  field(key: string): Locator {
+    return this.page.locator(`#stu-${key}`);
+  }
+
+  /* ---------- photo ---------- */
+
+  /** Picks a photo for a student not saved yet: it is only shown, and goes to the server with the first save. */
+  async choosePhoto(file: PictureFile): Promise<void> {
+    await this.photoFile.setInputFiles(file);
+  }
+
+  /** Picks a photo for a saved student, which saves it at once. Returns how many bytes the server was sent. */
+  async uploadPhoto(file: PictureFile): Promise<number> {
+    const saved = this.page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/photo'));
+    await this.choosePhoto(file);
+    const response = await saved;
+    expect(response.status(), 'the photo is saved').toBe(204);
+    return Number((await response.request().allHeaders())['content-length'] ?? 0);
+  }
+
+  /** The size of the photo on screen in pixels, as stored (not as shown). */
+  async photoSize(): Promise<{ width: number; height: number }> {
+    await expect(this.photo).toBeVisible();
+    return this.photo.evaluate(async (el) => {
+      const img = el as HTMLImageElement;
+      await img.decode();
+      return { width: img.naturalWidth, height: img.naturalHeight };
+    });
   }
 
   /* ---------- import dialog ---------- */

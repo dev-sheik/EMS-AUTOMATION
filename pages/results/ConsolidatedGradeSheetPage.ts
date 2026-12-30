@@ -141,6 +141,11 @@ export class ConsolidatedGradeSheetPage extends BasePage {
     return this.summaryTable.getByRole('row').filter({ has: this.page.getByRole('cell', { name: label, exact: true }) }).getByRole('cell').nth(1);
   }
 
+  /** The picture of a signature above its title at the foot of the sheet ("Principal", "Controller of Examinations"). */
+  signaturePicture(title: string): Locator {
+    return this.sheet.getByText(title, { exact: true }).locator('xpath=preceding-sibling::div[1]').locator('img');
+  }
+
   get courseRows(): Locator {
     return this.coursesTable.getByRole('row').filter({ has: this.page.getByRole('cell') });
   }

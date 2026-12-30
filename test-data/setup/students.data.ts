@@ -97,6 +97,37 @@ export const STUDENTS: readonly StudentData[] = [
   ...classmatesOf(2022),
 ];
 
+/** A throw-away student for the add, photo and delete tests. */
+export const TEMPORARY_STUDENT: StudentData = {
+  ...(STUDENTS[0] as StudentData),
+  admissionNo: 'TMP-E2E-001',
+  name: 'Temporary Student',
+  rollNo: '999',
+  email: 'temporary.student@example.com',
+};
+
+/**
+ * Every detail of a student that only users with Full access to Students may see (SU-03-R8), by the form's field name, with
+ * a made-up value for the throw-away student.
+ */
+export const PRIVATE_STUDENT_DETAILS: Readonly<Record<string, string>> = {
+  guardianName: 'Private Guardian',
+  guardianRelation: 'Guardian',
+  doorNoStreet: '99, Private Street',
+  townTaluk: 'Private Town',
+  cityDistrict: 'Private District',
+  state: 'Private State',
+  country: 'Private Country',
+  pinCode: '600099',
+  phone: '9000000099',
+  email: 'private.student@example.com',
+  aadhaarNo: '000011112222',
+  nameInAadhaar: 'Private Aadhaar Name',
+  emisNo: 'EMIS-PRIVATE-1',
+  umisNo: 'UMIS-PRIVATE-1',
+  nadAbcId: 'ABC-PRIVATE-1',
+};
+
 /** The students of the batches that join after batch 2022, one class of the same size each year. */
 const JUNIORS: readonly StudentData[] = [
   s23('CSE', 1, 'Hari Prakash', 'G', 'Male', '2005-02-17', 'Ganesan'),

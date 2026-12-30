@@ -2,7 +2,13 @@ import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
 import { UserPrivilegesPage } from '../../pages/setup/UserPrivilegesPage';
 import { ADMIN_LOGIN_ID, APP_USERS, SEEDED_ROLES, USER_EDIT, USER_REFUSALS as refuse } from '../../test-data/setup/user-privileges.data';
+import { StaffPage } from '../../pages/setup/StaffPage';
+import { StudentsPage } from '../../pages/setup/StudentsPage';
+import { PRIVATE_STAFF_FIELDS, PRIVATE_STUDENT_DETAILS, TEMPORARY_STAFF, TEMPORARY_STUDENT } from '../../test-data';
 import { onceConfirm } from '../../utils/confirm';
+import { ensureStaff } from '../../utils/ensure/ensureStaff';
+import { ensureStudents } from '../../utils/ensure/ensureStudents';
+import { asReadOnlyUser } from '../../utils/readOnlyUser';
 
 /**
  * User Privileges (SU-16). Users cannot be deleted, so nothing here creates an account beyond the two of the data set
@@ -226,5 +232,95 @@ test.describe(`User Privileges (SU-16), batch ${BATCH_YEAR}`, () => {
       await users.restoreUser(coe);
     }
     await users.expectListRow(coe);
+  });
+});
+
+/**
+ * What a user with Read access sees (SU-16-R5): signed in for real in a second window, on a throw-away student and staff
+ * member whose private details are all filled in, so an empty box really means "hidden".
+ */
+test.describe('User Privileges (SU-16): a user who may only read', () => {
+  test('sees a student, but not the parent, contact and identification details, and can change nothing', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'SU-16-R5' }, { type: 'rule', description: 'SU-03-R8' });
+    await ensureStudents(sharedPage);
+    const admin = new StudentsPage(sharedPage);
+    const student = TEMPORARY_STUDENT;
+    const details = Object.entries(PRIVATE_STUDENT_DETAILS);
+    try {
+      await admin.removeIfPresent(student);
+      await admin.newStudentButton.click();
+      await admin.fillForm(student);
+      for (const [key, value] of details) await admin.field(key).fill(value);
+      await admin.save();
+      // The administrator, with Full access, sees every one of them after a reload.
+      await admin.open();
+      await admin.show(student.branch);
+      await admin.studentButton(student.name).click();
+      for (const [key, value] of details) await expect(admin.field(key), key).toHaveValue(value);
+
+      await asReadOnlyUser(sharedPage, async (page) => {
+        const students = new StudentsPage(page);
+        await students.openToRead();
+        await students.show(student.branch);
+        const answer = page.waitForResponse((r) => r.request().method() === 'GET' && /\/api\/students\/\d+$/.test(r.url()));
+        await students.studentButton(student.name).click();
+        const sent = (await (await answer).json()) as Record<string, unknown>;
+
+        await expect(students.name).toHaveValue(student.name);
+        await expect(students.admissionNo).toHaveValue(student.admissionNo);
+        await expect(students.dateOfBirth).toHaveValue(student.dateOfBirth);
+        await expect(page.getByText('These details are only shown to users with Full access to Students.')).toHaveCount(2);
+        for (const [key] of details) {
+          await expect(students.field(key), `${key} on the form`).toHaveValue('');
+          // Hidden for real: the server does not send it, so it is not in the browser either.
+          expect(sent[key], `${key} as the server sends it`).toBe('');
+        }
+
+        await expect(students.name).toBeDisabled();
+        await expect(students.phone).toBeDisabled();
+        for (const button of [students.newStudentButton, students.saveButton, students.cancelButton, students.deleteButton, students.uploadPhotoButton]) {
+          await expect(button).toHaveCount(0);
+        }
+        // The import, the exports (they hold the private details) and the register numbers are all in this menu.
+        await expect(students.moreActions).toHaveCount(0);
+      });
+    } finally {
+      await admin.removeIfPresent(student);
+    }
+  });
+
+  test('sees a staff member, but not the contact and bank details, and can change nothing', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'SU-16-R5' }, { type: 'rule', description: 'SU-07-R7' });
+    await ensureStaff(sharedPage);
+    const admin = new StaffPage(sharedPage);
+    const member = TEMPORARY_STAFF;
+    try {
+      await admin.removeIfPresent(member);
+      await admin.ensureStaff(member);
+      for (const key of PRIVATE_STAFF_FIELDS) await expect(admin.field(key), key).toHaveValue(member[key]);
+
+      await asReadOnlyUser(sharedPage, async (page) => {
+        const staff = new StaffPage(page);
+        await staff.openToRead();
+        await staff.find(member.code);
+        const answer = page.waitForResponse((r) => r.request().method() === 'GET' && /\/api\/staff\/\d+$/.test(r.url()));
+        await staff.select(member.name);
+        const sent = (await (await answer).json()) as Record<string, unknown>;
+
+        await expect(staff.field('code')).toHaveValue(member.code);
+        await expect(staff.field('designation')).toHaveValue(member.designation);
+        await expect(page.getByText('These details are only shown to users with Full access to Staff.')).toHaveCount(2);
+        for (const key of PRIVATE_STAFF_FIELDS) {
+          await expect(staff.field(key), `${key} on the form`).toHaveValue('');
+          expect(sent[key], `${key} as the server sends it`).toBe('');
+        }
+
+        await expect(staff.field('name')).toBeDisabled();
+        await expect(staff.field('bankAccountNumber')).toBeDisabled();
+        for (const button of [staff.newButton, staff.saveButton, staff.cancelButton, staff.deleteButton, staff.moreActions]) await expect(button).toHaveCount(0);
+      });
+    } finally {
+      await admin.removeIfPresent(member);
+    }
   });
 });

@@ -31,7 +31,7 @@ Read this whole file before writing or running anything. It holds the rules the 
    - missing → create it through the UI, reload, re-verify (`'created'`).
    - Never blindly re-create. **No truncate/reset-style setup inside the suite.** (Resetting a local scratch DB by hand for a from-scratch check is fine, but the suite itself must not do it.)
 3. **Each module runs on its own AND the whole flow runs end to end** (`tests/full-flow`). A module that needs prerequisites (e.g. Staff needs Subjects, which need Programmes) creates/verifies them itself through `utils/ensure/*`.
-4. **One browser, one worker, one login session** for all scenarios, run **slowly like a manual user** ("never rush"). Not a new browser or login per test.
+4. **One browser, one worker, one login session** for all scenarios, run **slowly like a manual user** ("never rush"). Not a new browser or login per test. One exception (owner, 2026-12-30): what a user with **Read access** sees is checked in a second window, signed in as `viewer.2022` (`asReadOnlyUser` in `utils/readOnlyUser.ts`). The administrator switches that account on with a new random password, never kept, and off again at the end.
 5. **Folder structure follows the app menu**: `tests/setup`, `tests/exam-preparation`, `tests/results`, `tests/reports`, plus `tests/full-flow`. One numbered spec per module in menu order. Internal Staff has no folder (Faculty Workspace is not built).
 6. **Test data lives in separate data files** (one per module, "MNC standard"), never inline in specs or page objects: `test-data/setup/<module>.data.ts`, re-exported from `test-data/index.ts`.
 7. **Do not commit or push unless the owner asks.** Do not stop processes you did not start (the owner's own Docker container `ems-db-1` on port 5435 must be left alone).
@@ -236,7 +236,7 @@ Setup (`tests/setup`):
 | --- | --- | --- |
 | 01 | Programmes & Branches | done (14 tests with four batches) |
 | 02 | Subjects | done (17 with four batches) |
-| 03 | Students | done (16) |
+| 03 | Students | done (22 with four batches; photo: a large one made passport size, change, remove, refusals) |
 | 04 | Non-Letter Grade Classes | done (15) |
 | 05 | Semester Grade Scheme | done (10) |
 | 06 | Final Classification Scheme | done (12) |
@@ -244,11 +244,11 @@ Setup (`tests/setup`):
 | 08 | Transfer / Rejoin Handling | done (12); runs only once the batch is in semester 7 (skips before), recorded by the full flow at semester 7 |
 | 09 | Exam Halls | done (14) |
 | 10 | Holidays | done (18) |
-| 11 | Institution Settings | done (15) |
+| 11 | Institution Settings | done (17, with both signatures) |
 | 12 | Exam Settings | done (22) |
 | 13 | Result Publication | done (6) |
 | 14 | Internal Test Settings | done (9) |
-| 15 | User Privileges | done (11) |
+| 15 | User Privileges | done (14; two sign in as a Read-only user: private details of a student and a staff member are hidden, also in what the server sends) |
 
 Exam Preparation (`tests/exam-preparation`):
 
@@ -278,7 +278,7 @@ Results (`tests/results`):
 | 03 | Final Mark Review (consolidated) | done (5; the supplementary test fails on purpose: internal mark not carried, section 9) |
 | 04 | Moderation | done (12; Run previews only: every semester against the plan, a larger allowance / per-subject cap, arrears and absentees never eligible, published semesters locked) |
 | 05 | Individual Mark Entry | done (5; lookups by register / admission / roll number, the shared-roll refusal, registered subjects only, published cycle locked. Saving a correction waits for an unpublished, finalized cycle) |
-| 06 | Consolidated Grade Sheet | done (7) |
+| 06 | Consolidated Grade Sheet | done (10, with which signatures are printed) |
 
 Reports (`tests/reports`):
 
@@ -300,7 +300,9 @@ Full flow (`tests/full-flow/full-flow.spec.ts`): runs the whole Setup chain, the
 - **graduation** (`graduationSteps()`): every grade sheet complete, CGPA and classification, Print enabled (never clicked).
 `AUTOMATED_THROUGH_SEMESTER` is 8; anything past it is `fixme` so the batch never moves past a semester it has not sat. Run status: setup and semesters 1–2 passed on 2026-12-17 against the app at 658c25b. After pulling the app to `main` 5d09268 (2026-12-23: new Q.P. codes per cycle, timetable by day order, reworked mark entry) setup and semester 1 pass again (2026-12-23, 2.2 min headless, no slowMo). Mark entry was rebuilt for the new screens (see trap 13); on the scratch DB semesters 1–2 were published on the old app, so the new entry screens have only been run read-only there: their entry path first runs in semester 3 or on a fresh DB. **On a freshly reset scratch DB (2026-12-23/24, headed, no slowMo): setup and semesters 1–8 all pass** (run one by one: 2.5–6 min each), with the absentee check skipped (section 9). The supplementary exam runs up to Final Mark Review (section 9); its mark entry uses the new screens. Graduation has not been run yet.
 
-Not covered yet, to pick up later: Holidays "Print list" (it opens the browser print dialog, which blocks a headed run); hiding contact/bank details from READ-only users (needs a second login), photo upload on Students, signature uploads on Institution Settings.
+Not covered yet, to pick up later: Holidays "Print list" (it opens the browser print dialog, which blocks a headed run).
+
+**Pictures in tests** are made by `utils/picture.ts` (a plain one, a photo-like one over 1 MB, a damaged one), so no picture files are kept in the repo. Signatures and their print switches are put back after each test (`readSignatures` / `restoreSignatures`).
 
 ## 9. Findings already reported to the owner (for the dev team)
 
