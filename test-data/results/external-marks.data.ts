@@ -222,6 +222,28 @@ export const MARK_ENTRY_REFUSALS = {
   practicalPublishedFull: 'The results of this cycle are published, so these marks can no longer be changed.',
 } as const;
 
+/** Practical Mark Entry's wording while a sheet is open for marks (tried on a throwaway database, on an unlocked sheet). */
+export const PRACTICAL_OPEN_TEXT = {
+  noUnlockRight: 'Only someone with the unlock permission can open it for changes.',
+  shortReason: 'Give the reason for unlocking (at least 5 characters)',
+  unlocked: 'The sheet is unlocked. Make the changes, then upload the marks again.',
+  draftSaved: 'The marks are saved as a draft. Upload them when every student is entered.',
+  notAMark: (registerNo: string, typed: string) => `${registerNo}: "${typed}" is not a mark. Enter a number, AB or WH.`,
+  aboveMax: (registerNo: string, mark: number, max: number) => `${registerNo}: ${mark} is more than the maximum mark ${max}`,
+  notEntered: (registerNos: readonly string[]) => `Enter every student before uploading (AB for absent). Not entered: ${registerNos.join(', ')}.`,
+  sameExaminers: 'The internal and external examiners must be different people.',
+  noDate: 'Enter the date of valuation.',
+  futureDate: 'The date of valuation is in the future.',
+  /** Record and practical marks entered apart: the two maxima must make up the course's maximum, and both marks are needed. */
+  maximaDoNotAddUp: (max: number, sum: number) => `The record maximum and the practical maximum must add up to the Max. Mark ${max} (they add up to ${sum}).`,
+  bothMarks: (registerNo: string) => `${registerNo}: enter both the record mark and the practical mark`,
+  aboveRecordMax: (registerNo: string, mark: number, max: number) => `${registerNo}: the record mark ${mark} is more than ${max}`,
+  aboveTotalMax: (registerNo: string, total: number, max: number) => `${registerNo}: the total ${total} is more than the maximum mark ${max}`,
+} as const;
+
+/** How a laboratory's 100 marks are split when the record and the practical are marked apart (RS-06-R2). */
+export const RECORD_SPLIT = { record: 20, practical: 80 } as const;
+
 /** The day after today (yyyy-mm-dd), for the "valuation date in the future" refusal. */
 export function tomorrow(): string {
   const d = new Date();

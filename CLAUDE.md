@@ -31,7 +31,7 @@ Read this whole file before writing or running anything. It holds the rules the 
    - missing → create it through the UI, reload, re-verify (`'created'`).
    - Never blindly re-create. **No truncate/reset-style setup inside the suite.** (Resetting a local scratch DB by hand for a from-scratch check is fine, but the suite itself must not do it.)
 3. **Each module runs on its own AND the whole flow runs end to end** (`tests/full-flow`). A module that needs prerequisites (e.g. Staff needs Subjects, which need Programmes) creates/verifies them itself through `utils/ensure/*`.
-4. **One browser, one worker, one login session** for all scenarios, run **slowly like a manual user** ("never rush"). Not a new browser or login per test. One exception (owner, 2026-12-30): what a user with **Read access** sees is checked in a second window, signed in as `viewer.2022` (`asReadOnlyUser` in `utils/readOnlyUser.ts`). The administrator switches that account on with a new random password, never kept, and off again at the end.
+4. **One browser, one worker, one login session** for all scenarios, run **slowly like a manual user** ("never rush"). Not a new browser or login per test. One exception (owner, 2026-12-30): what a user with **Read access** sees is checked in a second window, signed in as `viewer.2022` (`asReadOnlyUser` in `utils/readOnlyUser.ts`). The administrator switches that account on with a new random password, never kept, and off again at the end. The same account shows what a denied module, an ended override and a missing unlock right look like (2026-12-31, `overrides` of the same helper).
 5. **Folder structure follows the app menu**: `tests/setup`, `tests/exam-preparation`, `tests/results`, `tests/reports`, plus `tests/full-flow`. One numbered spec per module in menu order. Internal Staff has no folder (Faculty Workspace is not built).
 6. **Test data lives in separate data files** (one per module, "MNC standard"), never inline in specs or page objects: `test-data/setup/<module>.data.ts`, re-exported from `test-data/index.ts`.
 7. **Do not commit or push unless the owner asks.** Do not stop processes you did not start (the owner's own Docker container `ems-db-1` on port 5435 must be left alone).
@@ -85,7 +85,10 @@ ADMIN_LOGIN=admin
 ADMIN_PASSWORD=<the admin password of the target environment>
 EMS_BATCHES=<empty for all four batches; 2022 for a database conducted with batch 2022 alone>
 EMS_CLASS_SIZE=<empty for 100 students per department; 0 for a database conducted with the small classes>
+EMS_THROWAWAY_DB=<empty; true only on a copy of the database that may be thrown away>
 ```
+
+`EMS_THROWAWAY_DB=true` switches on the tests that leave permanent records (printing a grade sheet, which enters the issue register) or take published results back for a while (correcting marks: `utils/flow/reopenedResults.ts`). Everywhere else they skip themselves with that reason. Never set it for a database somebody keeps.
 
 | Goal | Command |
 | --- | --- |
@@ -188,7 +191,7 @@ Coding style: comments explain *why* in plain words; descriptive test titles wri
 - **Dev version matched: `main` 5d09268 and `perinbaraj-dev` 0058d8b (2026-12-29; two commits ahead of main, client only, see trap 20).** Run migrations (`npm run db:deploy`), rebuild `@ems/shared`, `npm run db:generate` after pulling.
 - **Batches and regulations are lists in Setup > Entity Setting** (`/setup/academic-masters`, `EntitySettingPage.ensureYear`). A batch must be listed there before any Batch drop-down offers it; `ensureLevel` does this first. The Programmes form Batch/Regulation are now drop-downs (`#p-academic-year`, `#programme-batch` for the list filter).
 - Subjects now require **Exam fee and Arrear fee** (form ids `#s-examFee`, `#s-arrearFee`; import columns `Fees`, `ArrearFees`); they are in the subjects data file.
-- Delete is refused for records in use (e.g. staff who handle subjects). Departments/boards added through "+" cannot be deleted from the UI.
+- Delete is refused for records in use (e.g. staff who handle subjects). A department or board added through "+" on Staff or Subjects is deleted on Entity Setting, while nobody uses it.
 - **Full classes** (100 per department). The named students keep their planned stories; their classmates are made up (`test-data/setup/class-list.data.ts`: unique names, sections, personal details) and loaded by one Excel import per batch. Register numbers go in name order; batch 2022's lateral entrant is 22CSE101 (serial 301). Theory scripts are entered in bundles of 30 per Q.P. code, internal marks by Excel import when more than 20 cells are empty. A session takes as many halls as it needs, in a fixed order (`planOf`; up to 405 students in 13 halls). Dummy number blocks hold 1,000 per paper. Screens are checked a whole class at a time (`utils/table.ts`); forms, application forms and grade sheets are opened only for the sampled students (`isSampled`).
 
 ## 7. Traps already hit (read before debugging)
@@ -248,7 +251,8 @@ Setup (`tests/setup`):
 | 12 | Exam Settings | done (22) |
 | 13 | Result Publication | done (6) |
 | 14 | Internal Test Settings | done (9) |
-| 15 | User Privileges | done (14; two sign in as a Read-only user: private details of a student and a staff member are hidden, also in what the server sends) |
+| 15 | User Privileges | done (16; four sign in as a second user: private details hidden from Read access, a denied module, an override past its date) |
+| 16 | Entity Setting | done (13; batches, regulations, boards and departments; the short-year message fails on purpose, section 9) |
 
 Exam Preparation (`tests/exam-preparation`):
 
@@ -257,7 +261,7 @@ Exam Preparation (`tests/exam-preparation`):
 | 01 | Nominal Roll | done (23, with changes by hand and the printed roll; the past rolls of semesters 3-6 fail on purpose: EP-01-R7, section 9) |
 | 02 | Exam Application Forms | done (7, with the printed forms) |
 | 03 | Question Paper Code Assignment | done (9, with Auto-generate) |
-| 04 | Question Paper Setting / Receipts | done (14; the duplicate reference number test fails on purpose: wrong message, EP-05-R5, section 9) |
+| 04 | Question Paper Setting / Receipts | done (16, with "Use existing"; the duplicate reference number test (EP-05-R5) and the "earlier cycles" test fail on purpose, section 9) |
 | 05 | Examiner Appointments | done (12, with the printed letter; the duplicate reference number test fails on purpose: wrong message, section 9) |
 | 06 | Exam Timetable | done (21, with the printed timetable; the generated timetable's rules, clash check and a student's own timetable, all left unsaved) |
 | 07 | Internal Test Timetable | done (12) |
@@ -275,11 +279,11 @@ Results (`tests/results`):
 | # | Module | Status |
 | --- | --- | --- |
 | 01 | Theory Mark Entry (by dummy number) | done (9, with the printed statements; unlocks the supplementary sheet with a reason to try the refusals, then uploads the same marks again: owner's choice 2026-12-24) |
-| 02 | Practical Mark Entry (by register number) | done (5, with the printed statement and attendance sheet, read-only: every practical sheet is published, so the open-sheet refusals RS-06-R3/R6 wait for an unpublished practical sheet) |
+| 02 | Practical Mark Entry (by register number) | done (12, with the printed statement and attendance sheet; 7 need `EMS_THROWAWAY_DB`: the right to unlock, unlocking with a reason, refusals of an open sheet, record and practical marks apart, a corrected mark up to its new result) |
 | 03 | Final Mark Review (consolidated) | done (6, with the exported mark sheet; the supplementary test fails on purpose: internal mark not carried, section 9) |
 | 04 | Moderation | done (13, with the printed run; Run previews only: every semester against the plan, a larger allowance / per-subject cap, arrears and absentees never eligible, published semesters locked) |
-| 05 | Individual Mark Entry | done (5; lookups by register / admission / roll number, the shared-roll refusal, registered subjects only, published cycle locked. Saving a correction waits for an unpublished, finalized cycle) |
-| 06 | Consolidated Grade Sheet | done (10, with which signatures are printed) |
+| 05 | Individual Mark Entry | done (10; lookups by register / admission / roll number, the shared-roll refusal, registered subjects only, published cycle locked; 5 need `EMS_THROWAWAY_DB`: marks above the maximum, corrected marks, a withheld result) |
+| 06 | Consolidated Grade Sheet | done (15, with which signatures are printed and the TOP / LEFT shift; 4 need `EMS_THROWAWAY_DB`: Print, Print duplicate and their refusals) |
 
 Reports (`tests/reports`):
 
@@ -293,7 +297,7 @@ Reports (`tests/reports`):
 
 **Several batches with the small classes: setup and exams 1–8 all pass (2026-12-26, all four batches, freshly reset scratch DB, app main 5d09268).** Headed, no slowMo: setup about 3 min, the exams 4.3, 5.0, 8.2, 10.2, 13.7, 11.8, 15.4 and 13.3 min. Also checked directly in the database: 41 students, 1,271 papers, and every mark, result, arrear, seat, dummy number and date as planned. The first run needed two fixes, both because of app gaps (section 9): choosing the batch on Nominal Roll, and the "(+1)" after a paper's name. The supplementary exam and the second run of the whole flow were done later with full classes (above). The module specs were run on that database on 2026-12-26 to 29: only the known app gaps (section 9) fail. Data, page objects, ensure helpers, the full flow and the Setup specs 01, 02, 03 and 08 handle batches 2022–2025, and batch 2022's data is unchanged with `EMS_BATCHES=2022`. To run it from scratch: a freshly reset scratch DB (published exams are locked, so new batches cannot join them), then the full flow with all four batches. Exams 1–4 are the two-batch stage by themselves, a good place to stop and look: `--project=full-flow -g "setup:|exam [1-4]:"`, then `-g "exam [5-8]:"`. One reset is enough: the earlier exams' data does not change when a later batch joins. The owner confirmed the multi-batch rules on 2026-12-26: seniors write an arrear with the juniors on the same question paper (SH-ARR-R12), two batches share an exam day (EP-07-R10), different years may share a hall (EP-09-R8), every batch keeps its own results and grade sheets and all are published together (SH-CAL-R13), lateral entry numbers carry the class's year and start at 301 (SH-REG-R9), a rejoined student keeps the old number (SH-REG-R10), and a lateral entrant's CGPA counts semesters 3 to 8 (RS-03-R8). Still open: one examiner appointment for each batch of a shared paper (EP-06), a grade sheet before the last semester (RS-03), deleting a batch's programme details (SU-01-R9), years sharing a bench (EP-09-R8a).
 
-**Coverage (2026-12-24): all 34 menu modules.** Every one has its own spec (Results specs renumbered to the app menu order on 2026-12-24) (about 330 tests as written; the counts for Setup 01–12 are from real runs, which include tests generated in loops, the rest are tests written in the file). None is left "full flow only". Login smoke tests (`tests/smoke`, `tests/ui/login`) pass.
+**Coverage (2026-12-31): all 38 screens that work.** Every one has its own spec (Entity Setting was the last, 2026-12-31); the Faculty Dashboard is not built in the app yet. The counts for Setup 01–12 are from real runs, which include tests generated in loops, the rest are tests written in the file. None is left "full flow only". Login smoke tests (`tests/smoke`, `tests/ui/login`) pass.
 
 Full flow (`tests/full-flow/full-flow.spec.ts`): runs the whole Setup chain, then semesters 1–8 from `semesterSteps(n)` in `utils/flow/conductSemester.ts` (make the semester's cycle current → that semester's events, e.g. the semester-7 moves → its exam process, with the Student Strength Abstract report checked after each roll), then the end of the batch's life:
 - after semester 8's results: every consolidated grade sheet as the results stand (Divya Lakshmi still has CS7002, so she is warned and cannot be printed);
@@ -305,7 +309,7 @@ Full flow (`tests/full-flow/full-flow.spec.ts`): runs the whole Setup chain, the
 
 **Printouts are checked without the print dialog** (it blocks a headed run): `utils/print.ts` swaps the browser's print for a stand-in and returns what would be on paper (`capturePrint` its text, `capturePrintedSheets` sheet by sheet, `capturePrintedFrame` for Holidays, `capturePrintedPage` for a screen that prints itself: its text, its tables with what stands in the boxes, and `cutOff`, the panels that do not fit an A4 page). Downloaded Excel files are read with `readSheetRows` (`utils/excel.ts`).
 
-Not covered yet, to pick up later: Print / Print duplicate on the Consolidated Grade Sheet (each print is entered in the issue register for good, so ask the owner first); Use existing on Question Paper Setting; handling staff of a subject (the app has the section switched off).
+Not covered yet: handling staff of a subject (the app has the section switched off). Waiting for the app (section 9): the supplementary results and graduation, and AB for an exam absentee.
 
 **Pictures in tests** are made by `utils/picture.ts` (a plain one, a photo-like one over 1 MB, a damaged one), so no picture files are kept in the repo. Signatures and their print switches are put back after each test (`readSignatures` / `restoreSignatures`).
 
@@ -330,6 +334,8 @@ Not covered yet, to pick up later: Print / Print duplicate on the Consolidated G
 - (2026-12-26, main 5d09268) **Exam Timetable: papers of a batch that is not writing them.** `exam-schedule.service.ts` takes subjects "offered in the cycle's year" (`academicYear: cycle.year`, a batch year), the same mix-up as trap 12. So the newest batch's later semesters get the Q.P. codes and dates too. Hidden on the screen, but the exported Excel has them as extra lines with 0 students (11 of 33 for exam 3, 12 of 38 for exam 4), and End Semester Attendance and Dummy Numbering show "(+1)" after the subject (`paperNameText` checks the name only).
 - (2026-12-26, main 5d09268) **Internal Test Attendance: past sheets change when students move** (EP-12-R2). A sheet lists the class as it is today, not who wrote the test: after exam 8, 66 of the 404 saved sheets show other students. Vasanth Kumar (joined in semester 3) is on semester 1's sheets as present; Manoj Prabhu (now with batch 2024) is missing from batch 2023's and shown as present on batch 2024's. Checked through the screen's own call; the saved attendance is still stored, but Save would replace it (dev code).
 - (2026-12-24, seen in the code only, not tried) **Programmes & Branches: Delete takes a batch away unchecked** (SU-01-R9, trap 15).
+- (2026-12-31, main 5d09268) **Entity Setting: a year with fewer than four digits gets the wrong message**, "Something went wrong. Please try again." instead of "Enter a year such as 2025.". The year is refused; its test fails until the wording is fixed. This screen also still asks "Are you sure?" in the browser's own window (`page.once('dialog')`, not `onceConfirm`).
+- (2026-12-31, main 5d09268) **Question Paper Setting: "This subject in earlier cycles" lists later exams too** (EP-05-R7, DRAFT): CS1003 opened for NOV/DEC 2022 shows its requests for APR/MAY 2023 and NOV/DEC 2023 to 2025. Its test fails until fixed.
 - (2026-12-30, main 5d09268) **Printed lists without a title:** Internal Marks Processing prints no title at all (no exam, batch or department), and Moderation prints the batch and semester but not the exam. Asked in the business-logic app (EP-15-Q4, RS-01-Q3); no test asserts it yet. Also: the printed marks list holds 10 subjects at most (the widest so far, exam 4 CSE with its arrears, just fits); by the measured widths an 11th would be cut off at the paper's edge without a warning (worked out, not seen).
 - (2026-12-24) **Nominal Roll: past rolls out of reach.** "For the exam held" lists the batches' years plus the current cycle's year (2022 and 2025 here), so the saved 2023 and 2024 rolls cannot be opened once the batch has moved on. `ensureNominalRoll` (and `ensureInternalMarks`, which calls it) therefore fails for semesters 3-6 on a finished database. Breaks EP-01-R7 (confirmed by the owner: past rolls stay viewable). The Nominal Roll spec asserts it for every past semester; semesters 3-6 fail until fixed.
 

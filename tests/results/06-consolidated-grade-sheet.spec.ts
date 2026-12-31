@@ -1,8 +1,8 @@
 import { test, expect } from '../../fixtures/auth.fixture';
-import { BATCH_YEAR } from '../../config';
+import { BATCH_YEAR, IS_THROWAWAY_DATABASE, THROWAWAY_REASON } from '../../config';
 import { InstitutionSettingsPage } from '../../pages/setup/InstitutionSettingsPage';
 import { ConsolidatedGradeSheetPage } from '../../pages/results/ConsolidatedGradeSheetPage';
-import { type PublishedThrough, expectedGradeSheets, notClearedWarning } from '../../test-data/results/grade-sheet.data';
+import { type ExpectedGradeSheet, PRINT_REFUSALS, type PublishedThrough, expectedGradeSheets, notClearedWarning, printedDetails, shown } from '../../test-data/results/grade-sheet.data';
 import { EXAM_SETTINGS } from '../../test-data/setup/exam-settings.data';
 import { SIGNATURES } from '../../test-data/setup/institution.data';
 import { BATCH2022 } from '../../test-data/setup/programmes-branches.data';
@@ -16,7 +16,8 @@ import { plainPicture } from '../../utils/picture';
  *
  * The sheet is built only from cycles published under Result Publication, so the module waits for the batch's results:
  * it runs once semester 8 is published (one student still has a paper for the supplementary exam), and checks the
- * finished sheets once the supplementary exam is published too. It never prints: an issue is permanent history.
+ * finished sheets once the supplementary exam is published too. An issue is permanent history, so the printing tests at
+ * the end run only on a throwaway copy of the database.
  */
 const MEDIUM = String(EXAM_SETTINGS.find((g) => g.group === 'Grade sheets')!.values['Medium of instruction on grade sheets']);
 const BRANCHES = ['CSE', 'ECE'] as const;
@@ -88,7 +89,7 @@ test.describe(`Consolidated Grade Sheet (UG) (RS-03), batch ${BATCH_YEAR}`, () =
       for (const s of expectedGradeSheets(branch, through)) {
         await gs.choose(s.registerNo);
         await expect(gs.alert).toHaveCount(0);
-        // Checked, never clicked: printing records a permanent issue and opens the browser's print dialog.
+        // Checked, not clicked: a print is recorded for good (see the printing tests below).
         await expect(gs.printButton).toBeEnabled();
       }
     }
@@ -119,6 +120,20 @@ test.describe(`Consolidated Grade Sheet (UG) (RS-03), batch ${BATCH_YEAR}`, () =
     for (const s of expectedGradeSheets('ECE', through)) await expect(gs.rowOf(s.registerNo)).toHaveCount(0);
     await gs.show('ECE');
     for (const s of expectedGradeSheets('CSE', through)) await expect(gs.rowOf(s.registerNo)).toHaveCount(0);
+  });
+
+  test('TOP and LEFT move the sheet down and to the right for pre-printed paper, never out of it', async ({ sharedPage }) => {
+    const gs = new ConsolidatedGradeSheetPage(sharedPage);
+    const padding = () => gs.sheet.evaluate((sheet) => (sheet as HTMLElement).style.padding);
+    await gs.openBranch('CSE');
+    await gs.choose(expectedGradeSheets('CSE', through)[0]!.registerNo);
+    expect(await padding(), 'the margins of plain paper').toBe('6mm');
+    await gs.topInput.fill('10');
+    await gs.leftInput.fill('5');
+    await expect.poll(padding).toBe('16mm 6mm 6mm 11mm');
+    await gs.topInput.fill('-4');
+    await gs.leftInput.fill('');
+    await expect.poll(padding, 'a sheet cannot start above the paper').toBe('6mm');
   });
 
   test("the Controller's signature is on the sheet unless it is switched off, the Principal's only when its box is ticked", async ({ sharedPage }, testInfo) => {
@@ -152,5 +167,115 @@ test.describe(`Consolidated Grade Sheet (UG) (RS-03), batch ${BATCH_YEAR}`, () =
     } finally {
       await settings.restoreSignatures(before);
     }
+  });
+});
+
+test.describe(`Consolidated Grade Sheet (UG) (RS-03), printing, batch ${BATCH_YEAR}`, () => {
+  test.describe.configure({ mode: 'serial' });
+
+  /** Two students with every course cleared and no sheet printed yet: one gets the original and a duplicate, one gets nothing. */
+  let student: ExpectedGradeSheet;
+  let notIssued: ExpectedGradeSheet;
+  /** The serial number the app gave the original. */
+  let original = '';
+  const FOLIO = 'E2E-FOLIO-1';
+  const today = () => new Date().toISOString().slice(0, 10).split('-').reverse().join('-');
+
+  test.beforeAll(async ({ sharedPage }) => {
+    // eslint-disable-next-line playwright/no-skipped-test -- each print is recorded for good
+    test.skip(!IS_THROWAWAY_DATABASE, THROWAWAY_REASON);
+    const published = await resultsPublishedThrough(sharedPage);
+    // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+    test.skip(published === null, `batch ${BATCH_YEAR}'s results are not complete yet`);
+    through = published ?? through;
+    const gs = new ConsolidatedGradeSheetPage(sharedPage);
+    await gs.openBranch('ECE');
+    const waiting: ExpectedGradeSheet[] = [];
+    for (const s of expectedGradeSheets('ECE', through).filter((x) => x.notCleared === 0)) {
+      if (waiting.length < 2 && (await gs.lastSerial(s.registerNo)) === '') waiting.push(s);
+    }
+    expect(waiting, 'two students who have no grade sheet yet').toHaveLength(2);
+    [student, notIssued] = waiting as [ExpectedGradeSheet, ExpectedGradeSheet];
+  });
+
+  test('a duplicate is refused while there is no original, and nothing is recorded', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'RS-03-R5 (DRAFT)' });
+    const gs = new ConsolidatedGradeSheetPage(sharedPage);
+    await gs.openBranch('ECE');
+    await gs.choose(notIssued.registerNo);
+    await gs.duplicateBox.check();
+    await expect(gs.printButton).toHaveText('Print duplicate');
+    expect((await gs.pressPrint()).ok()).toBe(false);
+    await expect(gs.alert).toContainText(PRINT_REFUSALS.noOriginal);
+    await gs.openBranch('ECE');
+    await gs.choose(notIssued.registerNo);
+    expect(await gs.lastSerial(notIssued.registerNo)).toBe('');
+    expect(await gs.issues()).toEqual([]);
+  });
+
+  test('the first print is the original: the whole sheet with the next serial number, and it is in the issue register', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'RS-03-R5 (DRAFT)' }, { type: 'rule', description: 'RS-03-R6 (DRAFT)' });
+    const gs = new ConsolidatedGradeSheetPage(sharedPage);
+    await gs.openBranch('ECE');
+    await gs.choose(student.registerNo);
+    await expect(gs.printButton).toHaveText('Print');
+    await expect(gs.duplicateBox).not.toBeChecked();
+    original = await gs.nextSerial();
+    expect(original).toMatch(new RegExp(`^CGS/${new Date().getFullYear()}/\\d{5}$`));
+    await gs.folioInput.fill(FOLIO);
+
+    const paper = await gs.print();
+    const details = printedDetails(paper);
+    expect(details['Name of the student']).toBe(student.student.name);
+    expect(details['Register number']).toBe(student.registerNo);
+    expect(details['Folio number']).toBe(FOLIO);
+    expect(details['Statement serial number']).toBe(original);
+    expect(details['Total credits earned']).toBe(shown(student.totalCredits));
+    expect(details['Cumulative grade point average (CGPA)']).toBe(shown(student.cgpa));
+    expect(details['Final classification']).toBe(student.classification);
+    expect(paper.rows.filter((r) => r.length === 7).map((r) => [r[1], r[4]]), 'every course with its grade').toEqual(student.courses.map((c) => [c.code, c.grade]));
+    expect(paper.text.toLowerCase(), 'an original is not marked as a copy').not.toContain('duplicate');
+
+    // After a fresh visit it is on record, and only duplicates can follow.
+    await gs.openBranch('ECE');
+    expect(await gs.lastSerial(student.registerNo)).toBe(original);
+    await gs.choose(student.registerNo);
+    expect(await gs.issues()).toEqual([{ serialNo: original, folioNo: FOLIO, printed: today(), type: 'Original' }]);
+    await expect(gs.sheetPanel.getByText(`Already issued (${original}), so any further print is a numbered duplicate.`)).toBeVisible();
+    await expect(gs.printButton).toHaveText('Print duplicate');
+    await expect(gs.duplicateBox).toBeChecked();
+    await expect(gs.duplicateBox).toBeDisabled();
+    expect(await gs.nextSerial(), 'a serial number is given once').not.toBe(original);
+  });
+
+  test('a serial number that is taken is refused, and nothing is recorded', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'RS-03-R6 (DRAFT)' });
+    const gs = new ConsolidatedGradeSheetPage(sharedPage);
+    await gs.openBranch('ECE');
+    await gs.choose(notIssued.registerNo);
+    await gs.serialInput.fill(original);
+    expect((await gs.pressPrint()).ok()).toBe(false);
+    await expect(gs.alert).toContainText(PRINT_REFUSALS.serialTaken(original));
+    await gs.openBranch('ECE');
+    expect(await gs.lastSerial(notIssued.registerNo)).toBe('');
+  });
+
+  test('a lost sheet is printed again as a duplicate: marked as one, with its own number and that of the original', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'RS-03-R5 (DRAFT)' });
+    const gs = new ConsolidatedGradeSheetPage(sharedPage);
+    await gs.openBranch('ECE');
+    await gs.choose(student.registerNo);
+    const serial = `${original}-D1`;
+    await gs.serialInput.fill(serial);
+
+    const paper = await gs.print();
+    expect(printedDetails(paper)['Statement serial number']).toBe(`${serial} (copy of ${original})`);
+    expect(paper.text).toContain('Consolidated grade sheet (duplicate)');
+    expect(paper.rows.filter((r) => r.length === 7), 'the same courses as the original').toHaveLength(student.courses.length);
+
+    await gs.openBranch('ECE');
+    expect(await gs.lastSerial(student.registerNo)).toBe(serial);
+    await gs.choose(student.registerNo);
+    expect((await gs.issues()).map((i) => [i.serialNo, i.type])).toEqual([[serial, `Duplicate of ${original}`], [original, 'Original']]);
   });
 });

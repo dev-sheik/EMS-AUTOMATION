@@ -1,14 +1,16 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from '../../fixtures/auth.fixture';
 import { BATCH_YEAR } from '../../config';
 import { UserPrivilegesPage } from '../../pages/setup/UserPrivilegesPage';
-import { ADMIN_LOGIN_ID, APP_USERS, SEEDED_ROLES, USER_EDIT, USER_REFUSALS as refuse } from '../../test-data/setup/user-privileges.data';
+import { ADMIN_LOGIN_ID, APP_USERS, DENIED_MODULES, ENDED_OVERRIDES, NO_ACCESS, SEEDED_ROLES, USER_EDIT, USER_REFUSALS as refuse } from '../../test-data/setup/user-privileges.data';
+import { DashboardPage } from '../../pages/DashboardPage';
 import { StaffPage } from '../../pages/setup/StaffPage';
 import { StudentsPage } from '../../pages/setup/StudentsPage';
 import { PRIVATE_STAFF_FIELDS, PRIVATE_STUDENT_DETAILS, TEMPORARY_STAFF, TEMPORARY_STUDENT } from '../../test-data';
 import { onceConfirm } from '../../utils/confirm';
 import { ensureStaff } from '../../utils/ensure/ensureStaff';
 import { ensureStudents } from '../../utils/ensure/ensureStudents';
-import { asReadOnlyUser } from '../../utils/readOnlyUser';
+import { asReadOnlyUser, serverAnswer } from '../../utils/readOnlyUser';
 
 /**
  * User Privileges (SU-16). Users cannot be deleted, so nothing here creates an account beyond the two of the data set
@@ -322,5 +324,56 @@ test.describe('User Privileges (SU-16): a user who may only read', () => {
     } finally {
       await admin.removeIfPresent(member);
     }
+  });
+});
+
+/**
+ * What an override does for the person themselves (SU-16-R2, R3): signed in for real in the second window, whose role reads
+ * most of Setup but none of its settings.
+ */
+test.describe('User Privileges (SU-16): a user without access to a module', () => {
+  /** The module's address says "No access" and names it, with nothing of the screen itself. */
+  async function expectNoAccess(page: Page, path: string, module: string): Promise<void> {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { name: NO_ACCESS.title, exact: true })).toBeVisible();
+    await expect(page.getByText(NO_ACCESS.message(module))).toBeVisible();
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+  }
+
+  test('a module denied to a user is not in the menu, says "No access" at its address, and the server refuses its data', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'SU-16-R2 (DRAFT)' });
+    await asReadOnlyUser(
+      sharedPage,
+      async (page) => {
+        const menu = await new DashboardPage(page).header.modulesOf('Setup');
+        expect(menu).toEqual(expect.arrayContaining(['Programmes & Branches', 'Subjects', 'Staff', 'Holidays']));
+        // Two modules the override takes away, and the settings the role never gave.
+        for (const module of [...DENIED_MODULES.map((o) => o.module), 'Exam Settings', 'Result Publication', 'User Privileges']) expect(menu, module).not.toContain(module);
+
+        await expectNoAccess(page, '/setup/students', 'Students');
+        await expectNoAccess(page, '/setup/exam-halls', 'Exam Halls');
+        await expectNoAccess(page, '/setup/user-privileges', 'User Privileges');
+
+        expect(await serverAnswer(page, 'GET', '/api/staff/screen'), 'Staff, which the role reads').toBe(200);
+        for (const path of ['/api/students/screen', '/api/exam-halls', '/api/users/screen']) expect(await serverAnswer(page, 'GET', path), path).toBe(403);
+      },
+      DENIED_MODULES,
+    );
+  });
+
+  test('an override past its date no longer counts: the module it took away is back, and the one it gave is gone', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'SU-16-R3 (DRAFT)' });
+    await asReadOnlyUser(
+      sharedPage,
+      async (page) => {
+        const menu = await new DashboardPage(page).header.modulesOf('Setup');
+        expect(menu).toContain('Staff');
+        expect(menu).not.toContain('Result Publication');
+        await new StaffPage(page).openToRead();
+        await expectNoAccess(page, '/setup/result-publication', 'Result Publication');
+        expect(await serverAnswer(page, 'GET', '/api/result-publications')).toBe(403);
+      },
+      ENDED_OVERRIDES,
+    );
   });
 });

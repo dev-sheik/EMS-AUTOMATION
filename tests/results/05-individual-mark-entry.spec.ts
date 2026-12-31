@@ -1,8 +1,13 @@
+import { IS_THROWAWAY_DATABASE, THROWAWAY_REASON } from '../../config';
 import { test, expect } from '../../fixtures/auth.fixture';
 import { IndividualMarkEntryPage } from '../../pages/results/IndividualMarkEntryPage';
-import { LATERAL_STUDENTS, STUDENTS, type StudentData, cycleOfSemester, expectedRegisterNo } from '../../test-data';
-import { INDIVIDUAL_TEXT, papersOfStudent } from '../../test-data/results/individual-mark-entry.data';
+import { MarkEntryPage } from '../../pages/results/MarkEntryPage';
+import { LATERAL_STUDENTS, SEMESTERS, STUDENTS, type StudentData, cycleOfSemester, expectedRegisterNo } from '../../test-data';
+import { type EntryLine, type PracticalSheet, practicalSheets } from '../../test-data/results/external-marks.data';
+import { INDIVIDUAL_TEXT, NOT_A_MARK, WITHHELD_OUTCOME, corrected, papersOfStudent } from '../../test-data/results/individual-mark-entry.data';
 import { plannedOutcome } from '../../test-data/results/marks-plan.data';
+import { onceConfirm } from '../../utils/confirm';
+import { publishAgain, takeResultsBack } from '../../utils/flow/reopenedResults';
 
 /**
  * Individual Mark Entry (RS-02): one student's registered subjects in an exam cycle, for single corrections ordered by
@@ -12,9 +17,9 @@ import { plannedOutcome } from '../../test-data/results/marks-plan.data';
  * - RS-02-R2: only the subjects the student is registered for in that cycle are shown;
  * - RS-02-R7: nothing can be changed once the cycle is published.
  *
- * Every regular cycle of batch 2022 is published by now and the supplementary result is not finalized (an app finding,
- * CLAUDE.md section 9), so no correction can be saved here: the corrections themselves (marks above the maximum, a
- * re-totalled mark) wait for an unpublished, finalized cycle. The lookups and the published state are checked.
+ * Every regular cycle is published once the flow has passed it, so the corrections themselves (marks above the maximum, a
+ * re-totalled mark) are tried in the second group: it takes the last exam's results back first and publishes them again at
+ * the end, which leaves entries in the audit history for good, so it runs only on a throwaway copy of the database.
  */
 const SEMESTER = 2;
 const cycle = cycleOfSemester(SEMESTER);
@@ -97,5 +102,133 @@ test.describe(`Individual Mark Entry (RS-02), semester ${SEMESTER}`, () => {
       await expect(ie.statusSelect(l.subject.code), `${l.subject.code} status`).toBeDisabled();
     }
     await expect(ie.saveButton).toBeDisabled();
+  });
+});
+
+/* ---------- a mark corrected after the results are taken back ---------- */
+
+// The last exam: no later exam has grown out of its results. Its first practical sheet (the project work) is used, because
+// uploading that sheet once more brings back the valuation marks a correction clears.
+const LAST = SEMESTERS;
+const lastCycle = cycleOfSemester(LAST);
+const project = practicalSheets(LAST)[0] as PracticalSheet;
+const [first, second] = project.students.filter((s) => s.line.result === 'PASS') as [EntryLine, EntryLine];
+const line = first.line;
+const { code, internalMax, externalMax, externalMin } = line.subject;
+
+/** Another mark within the maximum: `by` more, or less where that would be too much. */
+const otherMark = (mark: number, max: number, by: number) => (mark + by <= max ? mark + by : mark - by);
+
+test.describe(`Individual Mark Entry (RS-02), corrections after the semester ${LAST} results are taken back`, () => {
+  test.describe.configure({ mode: 'serial' });
+  let ready = false;
+
+  test.beforeAll(async ({ sharedPage }) => {
+    // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+    test.skip(!IS_THROWAWAY_DATABASE, THROWAWAY_REASON);
+    const ie = new IndividualMarkEntryPage(sharedPage);
+    await ie.openStudent(lastCycle, line.student);
+    ready = await ie.isPublished();
+    // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+    test.skip(!ready, `semester ${LAST}'s results are not published yet (the full flow publishes them)`);
+    await takeResultsBack(sharedPage, LAST);
+  });
+
+  test.beforeEach(async ({ sharedPage }) => {
+    await new IndividualMarkEntryPage(sharedPage).openStudent(lastCycle, line.student);
+  });
+
+  test.afterAll(async ({ sharedPage }) => {
+    if (ready) await publishAgain(sharedPage, LAST, project);
+  });
+
+  test('a mark above the maximum is refused with the subject and its maximum, something that is not a mark is marked red, and nothing is saved', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'RS-02-R4 (DRAFT)' });
+    const ie = new IndividualMarkEntryPage(sharedPage);
+    await ie.ciaBox(code).fill(String(internalMax + 1));
+    await ie.eseBox(code).fill(String(externalMax + 1));
+    await ie.saveButton.click();
+    await expect(ie.alert).toContainText(INDIVIDUAL_TEXT.ciaAboveMax(code, internalMax + 1, internalMax));
+    await expect(ie.alert).toContainText(INDIVIDUAL_TEXT.eseAboveMax(code, externalMax + 1, externalMax));
+    for (const box of [ie.ciaBox(code), ie.eseBox(code)]) {
+      await box.fill(NOT_A_MARK);
+      await expect(box).toHaveAttribute('aria-invalid', 'true');
+      await expect(ie.saveButton).toBeDisabled();
+    }
+    await ie.cancelButton.click();
+    await ie.expectLine(line);
+    await ie.openStudent(lastCycle, line.student);
+    await ie.expectLine(line);
+  });
+
+  test('a corrected internal or end semester mark is worked into the total, grade, grade point and result', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'RS-02-R2' }, { type: 'rule', description: 'RS-02-R5 (DRAFT)' });
+    const ie = new IndividualMarkEntryPage(sharedPage);
+    const changes: [string, { cia?: number; ese?: number }][] = [
+      ['a retotalled script', { ese: otherMark(Number(line.val), externalMax, 5) }],
+      ['a late internal mark', { cia: otherMark(line.cia, internalMax, 2) }],
+      ['a mark under the pass mark', { ese: externalMin - 1 }],
+    ];
+    for (const [what, marks] of changes) {
+      await test.step(what, async () => {
+        const after = corrected(line, marks);
+        await ie.ciaBox(code).fill(String(after.cia));
+        await ie.eseBox(code).fill(String(after.val));
+        await ie.save();
+        await ie.expectLine(after);
+        // Kept, not only shown: the same after a fresh visit.
+        await ie.openStudent(lastCycle, line.student);
+        await ie.expectLine(after);
+      });
+    }
+    expect(corrected(line, { ese: externalMin - 1 }).result, 'the last of them is a failure').toBe('RA');
+    await ie.ciaBox(code).fill(String(line.cia));
+    await ie.eseBox(code).fill(String(line.val));
+    await ie.save();
+    await ie.expectLine(line);
+  });
+
+  test('a mark typed here replaces the valuation: Final Mark Review shows the result without its valuation mark', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'RS-02-R5 (DRAFT)' });
+    const review = new MarkEntryPage(sharedPage);
+    await review.openSheet(lastCycle, project.branch, 'Both', project.batch);
+    const rows = (await review.readRows()).filter((r) => r['Sub.Code'].startsWith(code));
+    const rowOf = (s: EntryLine) => rows.find((r) => r['Register Number'] === s.line.registerNo);
+    expect(rowOf(first)).toMatchObject({ 'VAL Mark': '', 'ESE Mark': String(line.ese), 'TOT Mark': String(line.total), 'GR.': line.grade });
+    expect(rowOf(second), 'a student nobody corrected').toMatchObject({ 'VAL Mark': String(second.valMark), 'ESE Mark': String(second.line.ese) });
+  });
+
+  test('a withheld result shows WH, without a total or a grade point, until the mark is given', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'RS-02 real-time scenario: malpractice' });
+    const ie = new IndividualMarkEntryPage(sharedPage);
+    await ie.eseBox(code).fill('wh');
+    await ie.save();
+    await expect(ie.eseBox(code)).toHaveValue('WH');
+    expect(await ie.outcome(code)).toEqual(WITHHELD_OUTCOME);
+    await ie.eseBox(code).fill(String(line.val));
+    await ie.save();
+    await ie.expectLine(line);
+  });
+
+  test('looking up another student with unsaved marks asks first: Cancel stays, OK moves on and drops them', async ({ sharedPage }) => {
+    const ie = new IndividualMarkEntryPage(sharedPage);
+    await ie.eseBox(code).fill(String(externalMin));
+    await ie.queryInput.fill(second.line.registerNo);
+    const stayed = onceConfirm(sharedPage, (d) => {
+      expect(d.message()).toBe(INDIVIDUAL_TEXT.discard);
+      return d.dismiss();
+    });
+    await ie.getButton.click();
+    await stayed;
+    await expect(ie.studentPanel).toContainText(line.registerNo);
+    await expect(ie.eseBox(code)).toHaveValue(String(externalMin));
+
+    const left = onceConfirm(sharedPage, (d) => d.accept());
+    await ie.getButton.click();
+    await left;
+    await expect(ie.studentPanel).toContainText(second.line.registerNo);
+    await ie.expectLine(second.line);
+    await ie.openStudent(lastCycle, line.student);
+    await ie.expectLine(line);
   });
 });

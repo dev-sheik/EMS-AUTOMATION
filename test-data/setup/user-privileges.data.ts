@@ -91,6 +91,26 @@ export const READ_ONLY_USER: UserData = {
   setupVisible: '10 of 16 visible',
 };
 
+/** Denies the Read-only user two modules the role reads (SU-16-R2), for one visit. */
+export const DENIED_MODULES: readonly OverrideData[] = [
+  { module: 'Students', level: 'None', until: '', reason: 'Automation check of a denied module', roleGives: 'read' },
+  { module: 'Exam Halls', level: 'None', until: '', reason: 'Automation check of a denied module', roleGives: 'read' },
+];
+
+/** Overrides that ended long ago: one took a module away, one gave a module. The role alone counts again (SU-16-R3). */
+export const ENDED_OVERRIDES: readonly OverrideData[] = [
+  { module: 'Staff', level: 'None', until: `${BATCH_YEAR}-12-31`, reason: 'Automation check of an ended override', roleGives: 'read' },
+  { module: 'Result Publication', level: 'Allow', until: `${BATCH_YEAR}-12-31`, reason: 'Automation check of an ended override', roleGives: 'no access' },
+];
+
+/** Someone who enters practical marks but has no right to unlock an uploaded sheet (RS-07-R1). */
+export const PRACTICAL_CLERK: readonly OverrideData[] = [
+  { module: 'Practical Mark Entry (by Register No.)', level: 'Full', until: '', reason: 'Automation check of the unlock right', roleGives: 'read' },
+];
+
+/** What the app says at the address of a module the user has no access to. */
+export const NO_ACCESS = { title: 'No access', message: (module: string) => `You do not have access to ${module}. Ask an administrator if you need it.` } as const;
+
 /** The edit made (and then undone) on the first account. */
 export const USER_EDIT = {
   name: `Controller of Examinations ${BATCH_YEAR} (edited)`,

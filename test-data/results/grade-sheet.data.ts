@@ -224,8 +224,20 @@ export const shown = (n: number | null): string => (n === null ? '' : String(n))
 /* ---------- issuing ---------- */
 
 /**
- * The register of issued sheets is permanent (no delete), so the spec never prints a sheet. The refusal texts below are
- * the server's (grade-sheet.service.ts `issue`) and the warning is the screen's (GradeSheetPage.tsx).
+ * The register of issued sheets is permanent (no delete), so sheets are printed only on a throwaway database. The refusal
+ * texts below are the server's (grade-sheet.service.ts `issue`) and the warning is the screen's (GradeSheetPage.tsx).
  */
 export const notClearedWarning = (n: number): string =>
   `${n} registered course(s) are not cleared yet, so the sheet cannot be printed. Only cycles marked published under Result Publication are used.`;
+
+/* ---------- printing ---------- */
+
+/** The labelled lines of a printed sheet ("Name of the student", "Total credits earned" ...) by their label. */
+export const printedDetails = (paper: { rows: string[][] }): Record<string, string> =>
+  Object.fromEntries(paper.rows.filter((r) => r.length === 2).map(([label = '', value = '']) => [label, value]));
+
+/** Why the app refuses a print, word for word (grade-sheet.service.ts). */
+export const PRINT_REFUSALS = {
+  noOriginal: 'No grade sheet has been issued to this student yet, so there is no original to duplicate.',
+  serialTaken: (serialNo: string) => `The serial number ${serialNo} is already used.`,
+} as const;

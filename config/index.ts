@@ -63,6 +63,14 @@ function classSize(setting: string | undefined): number {
 }
 
 /**
+ * Whether the database is a copy that may be thrown away (EMS_THROWAWAY_DB=true). Some things a college does cannot be
+ * undone or put back exactly: a printed grade sheet stays in the issue register, and correcting an uploaded mark means
+ * taking the results back first. The tests of these run only on such a copy, and skip with this reason everywhere else.
+ */
+export const IS_THROWAWAY_DATABASE = process.env.EMS_THROWAWAY_DB === 'true';
+export const THROWAWAY_REASON = 'leaves permanent records, so it runs only on a copy of the database (EMS_THROWAWAY_DB=true)';
+
+/**
  * Secrets come only from environment variables, never from source. The shared dev server (TEST_ENV=dev) has its own
  * admin password, ADMIN_PASSWORD_DEV, so a local password is never tried there (5 wrong tries lock the account).
  */

@@ -36,6 +36,7 @@ export const SPEC_TO_LOGIC = {
   'tests/setup/13-result-publication.spec.ts': ['setup', 'result-publication', 'SU-14'],
   'tests/setup/14-internal-test-settings.spec.ts': ['setup', 'internal-test-settings', 'SU-15'],
   'tests/setup/15-user-privileges.spec.ts': ['setup', 'user-privileges', 'SU-16'],
+  'tests/setup/16-entity-setting.spec.ts': ['setup', 'academic-masters', 'SU-17'],
   'tests/exam-preparation/01-nominal-roll.spec.ts': ['exam-preparation', 'nominal-roll', 'EP-01'],
   'tests/exam-preparation/02-exam-application-forms.spec.ts': ['exam-preparation', 'exam-application-forms', 'EP-03'],
   'tests/exam-preparation/03-question-paper-code-assignment.spec.ts': ['exam-preparation', 'qp-code-assignment', 'EP-04'],
@@ -61,9 +62,7 @@ export const SPEC_TO_LOGIC = {
 };
 
 /** Modules the automation exercises without a spec of their own (full flow, page objects only). */
-export const FLOW_ONLY_LOGIC = [
-  ['setup', 'academic-masters', 'SU-17', 'pages/setup/EntitySettingPage.ts'],
-];
+export const FLOW_ONLY_LOGIC = [];
 
 function logicDir() {
   const candidates = [process.env.EMS_BUSINESS_LOGIC_DIR, path.join(root, '..', 'ems business logic'), path.join(root, '..', 'ems-business-logic')].filter(Boolean);

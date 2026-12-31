@@ -181,6 +181,23 @@ export class QuestionPaperSettingReceiptsPage extends BasePage {
     else await expect(badge).toHaveText(r.usage);
   }
 
+  /** The earlier requests for the selected paper's subject, one line per request, under "This subject in earlier cycles". */
+  get earlierRows(): Locator {
+    const section = this.requests.getByRole('heading', { name: 'This subject in earlier cycles', exact: true }).locator('xpath=..');
+    return section.getByRole('row').filter({ has: this.page.getByRole('cell') });
+  }
+
+  earlierRow(cycle: ExamCycleData): Locator {
+    return this.earlierRows.filter({ has: this.page.getByRole('cell', { name: cycle.name, exact: true }) });
+  }
+
+  /** "Use existing" on an earlier request: opens a new request filled in from it. */
+  async useExisting(cycle: ExamCycleData): Promise<void> {
+    await this.earlierRow(cycle).getByRole('button', { name: 'Use existing', exact: true }).click();
+    await expect(this.formLegend).toHaveText('New setting');
+    await expect(this.status).toHaveText('EDITING');
+  }
+
   /* ---------- the form ---------- */
 
   async startNew(): Promise<void> {

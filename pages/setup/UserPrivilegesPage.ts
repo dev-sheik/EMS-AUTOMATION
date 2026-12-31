@@ -221,13 +221,15 @@ export class UserPrivilegesPage extends BasePage {
     await expect(this.status, `Save failed: ${await this.alert.allTextContents()}`).toHaveText('SAVED');
   }
 
-  /** Switches an inactive account on with a new password, so it can be signed in to until `restoreUser` switches it off. */
-  async activate(u: UserData, password: string): Promise<void> {
+  /** Switches an inactive account on with a new password (and overrides), so it can be signed in to until `restoreUser` switches it off. */
+  async activate(u: UserData, password: string, overrides: readonly OverrideData[] = []): Promise<void> {
     await this.open();
     if ((await this.userButton(u.loginId).count()) === 0) await this.ensureUser(u);
     await this.select(u.loginId);
     await fillSecret(this.password, password);
     await this.active.check();
+    if (overrides.length > 0) await this.expandAllMenus();
+    for (const o of overrides) await this.setOverride(o);
     await this.save();
   }
 

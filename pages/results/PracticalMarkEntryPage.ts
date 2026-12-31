@@ -3,7 +3,7 @@ import { AttemptCycle } from '../../test-data/results/marks-plan.data';
 import { ExamCycleData, batchKey, cycleOfSemester } from '../../test-data';
 import { cycleOptionLabel } from '../../test-data/exam-preparation/exam-applications.data';
 import { branchNameOf, movesLater } from '../../test-data/results/mark-entry.data';
-import { EXTERNAL_MARKS_TEXT, PracticalSheet, VALUATION_SESSION, practicalSheets } from '../../test-data/results/external-marks.data';
+import { EXTERNAL_MARKS_TEXT, PRACTICAL_OPEN_TEXT, PracticalSheet, VALUATION_SESSION, practicalSheets } from '../../test-data/results/external-marks.data';
 import { StaffData } from '../../test-data/setup/staff.data';
 import { onceConfirm } from '../../utils/confirm';
 import { chooseStaff } from '../../utils/staffPicker';
@@ -29,6 +29,11 @@ export class PracticalMarkEntryPage extends BasePage {
   readonly courseSelect: Locator;
   readonly loadButton: Locator;
   readonly uploadButton: Locator;
+  readonly saveButton: Locator;
+  readonly cancelButton: Locator;
+  /** The button above an uploaded sheet; the box it opens has another "Unlock" at the end. */
+  readonly unlockButton: Locator;
+  readonly unlockReason: Locator;
   readonly dateBox: Locator;
   readonly notice: Locator;
   readonly alert: Locator;
@@ -43,6 +48,10 @@ export class PracticalMarkEntryPage extends BasePage {
     this.courseSelect = page.locator('#pm-course');
     this.loadButton = this.selection.getByRole('button', { name: /^Load students( again)?$/ });
     this.uploadButton = this.marks.getByRole('button', { name: 'Upload marks', exact: true });
+    this.saveButton = this.marks.getByRole('button', { name: 'Save', exact: true });
+    this.cancelButton = this.marks.getByRole('button', { name: 'Cancel', exact: true });
+    this.unlockButton = this.marks.getByRole('button', { name: 'Unlock', exact: true }).first();
+    this.unlockReason = page.locator('#pm-reason');
     this.dateBox = page.locator('#pm-date');
     this.notice = page.getByRole('status').filter({ hasText: EXTERNAL_MARKS_TEXT.practicalUploaded });
     this.alert = this.marks.getByRole('alert');
@@ -86,6 +95,15 @@ export class PracticalMarkEntryPage extends BasePage {
     return this.marks.getByRole('textbox', { name: `${registerNo} total mark`, exact: true });
   }
 
+  /** The two boxes of a student when record and practical marks are entered apart. */
+  recordBox(registerNo: string): Locator {
+    return this.marks.getByRole('textbox', { name: `${registerNo} record mark`, exact: true });
+  }
+
+  practicalBox(registerNo: string): Locator {
+    return this.marks.getByRole('textbox', { name: `${registerNo} practical mark`, exact: true });
+  }
+
   absentBox(registerNo: string): Locator {
     return this.marks.getByRole('checkbox', { name: `${registerNo} absent`, exact: true });
   }
@@ -105,6 +123,33 @@ export class PracticalMarkEntryPage extends BasePage {
     return this.marks.getByText('LOCKED', { exact: true }).isVisible();
   }
 
+  /** Gives the reason and presses the box's own Unlock (Unlock must be open). */
+  async giveReason(reason: string): Promise<void> {
+    await this.unlockReason.fill(reason);
+    await this.marks.getByRole('button', { name: 'Unlock', exact: true }).last().click();
+  }
+
+  /** Opens an uploaded sheet for correction, with a reason. */
+  async unlock(reason: string): Promise<void> {
+    await this.unlockButton.click();
+    await this.giveReason(reason);
+    await expect(this.marks.getByText(PRACTICAL_OPEN_TEXT.unlocked, { exact: true })).toBeVisible();
+    expect(await this.isLocked()).toBe(false);
+  }
+
+  /** Presses Upload marks and says Yes to "Upload the marks of N student(s) …"; fails when the app refuses it. */
+  async upload(sheet: PracticalSheet): Promise<void> {
+    onceConfirm(this.page, (d) => {
+      expect(d.message()).toContain(`Upload the marks of ${sheet.students.length} student(s) in ${sheet.subject.code}`);
+      return d.accept();
+    });
+    const uploaded = this.page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/practical-marks/upload'));
+    await this.uploadButton.click();
+    const response = await uploaded;
+    if (!response.ok()) throw new Error(`Uploading ${sheet.subject.code} (${sheet.branch}) was refused: ${await response.text()}`);
+    await expect(this.notice).toBeVisible();
+  }
+
   async pickStaff(picker: Locator, staff: StaffData): Promise<void> {
     await chooseStaff(this.page, picker, staff);
   }
@@ -120,16 +165,7 @@ export class PracticalMarkEntryPage extends BasePage {
     await this.dateBox.fill(sheet.valuationDate);
     const session = choiceOption(this.selection, VALUATION_SESSION);
     if (!(await session.isChecked())) await session.check();
-
-    onceConfirm(this.page, (d) => {
-      expect(d.message()).toContain(`Upload the marks of ${sheet.students.length} student(s) in ${sheet.subject.code}`);
-      return d.accept();
-    });
-    const uploaded = this.page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/practical-marks/upload'));
-    await this.uploadButton.click();
-    const response = await uploaded;
-    if (!response.ok()) throw new Error(`Uploading ${sheet.subject.code} (${sheet.branch}) was refused: ${await response.text()}`);
-    await expect(this.notice).toBeVisible();
+    await this.upload(sheet);
   }
 
   /** Every student's total (or AB) as the plan gives it, and the sheet locked. Someone who has moved to another batch since is no longer listed. */

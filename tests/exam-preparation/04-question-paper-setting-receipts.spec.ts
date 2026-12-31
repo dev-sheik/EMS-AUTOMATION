@@ -8,7 +8,10 @@ import {
   branchNameOf,
   isQpSetter,
   qpPapersOfSemester,
+  qpRequestLine,
   qpRequestsOfSemester,
+  reusablePaper,
+  reusedQpRequest,
   setterOptionLabel,
   temporaryQpRequest,
 } from '../../test-data/exam-preparation/qp-setting.data';
@@ -241,6 +244,50 @@ test.describe(`Question Paper Setting and Receipts (EP-05), batch ${BATCH_YEAR},
     await qs.expectPaperRequests(first.paper, [first]);
   });
 
+  test('"Use existing" asks an earlier setter again: the new request is filled in from the earlier one and says where it comes from', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'EP-05-R6 (DRAFT)' }, { type: 'rule', description: 'EP-05-R7 (DRAFT)' });
+    const reusable = reusablePaper((await currentBatchSemester(sharedPage)) ?? 0);
+    // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+    test.skip(reusable === undefined, 'no paper has been set a second time yet');
+    const { exam, paper, earlierExam, earlier } = reusable!;
+    await ensureQpSettingPrerequisites(sharedPage, exam);
+    const qs = new QuestionPaperSettingReceiptsPage(sharedPage);
+    const own = qpRequestsOfSemester(exam).find((r) => r.paper.qpCode === paper.qpCode)!;
+    const again = reusedQpRequest(reusable!);
+    const from = cycleOfSemester(earlierExam);
+    const longDate = (iso: string) => iso.split('-').reverse().join('-');
+    try {
+      await qs.removeIfPresent(exam, paper, again.setName);
+      await qs.openSemester(exam);
+      await qs.selectPaper(paper);
+      await expect(qs.earlierRow(from).getByRole('cell')).toHaveText([from.name, paper.subject.code, earlier.setName, earlier.setter.name, longDate(earlier.receivedDate), earlier.usage, 'Use existing']);
+
+      // Only filled in: Cancel closes it and nothing is saved.
+      await qs.useExisting(from);
+      await expect(qs.setterButton).toContainText(earlier.setter.name);
+      await expect(qs.setInput, 'the next free set').toHaveValue(again.setName);
+      await expect(qs.remarksInput).toHaveValue(again.remarks);
+      await expect(qs.refInput, 'a new reference number, not the earlier one').not.toHaveValue(earlier.refNo);
+      await expect(qs.receivedDateInput).toHaveValue('');
+      await qs.cancelButton.click();
+      await expect(qs.formLegend).toHaveCount(0);
+      await expect(qs.card(again.setName)).toHaveCount(0);
+
+      await qs.useExisting(from);
+      await qs.fillForm(again);
+      await qs.save();
+      await qs.openSemester(exam);
+      await qs.selectPaper(paper);
+      await qs.expectCard(again);
+      await expect(qs.card(again.setName)).toContainText(`${qpRequestLine(again)} · reused from ${from.name} – set ${earlier.setName}`);
+      await qs.expectCard(own);
+    } finally {
+      await qs.removeIfPresent(exam, paper, again.setName);
+    }
+    await qs.openSemester(exam);
+    await qs.expectPaperRequests(paper, [own]);
+  });
+
   test('Print appointment lays out the order to the setter: reference, date, exam, subject, sets and due date', async ({ sharedPage }) => {
     const qs = new QuestionPaperSettingReceiptsPage(sharedPage);
     await qs.openSemester(SEMESTER);
@@ -290,5 +337,26 @@ test.describe(`Question Paper Setting and Receipts (EP-05), batch ${BATCH_YEAR},
     }
     await qs.openSemester(SEMESTER);
     await qs.expectPaperRequests(first.paper, [first]);
+  });
+});
+
+// On its own, so that this app gap does not stop the tests above.
+test.describe('Question Paper Setting and Receipts (EP-05), history', () => {
+  test('"This subject in earlier cycles" lists only exams held before this one', async ({ sharedPage }, testInfo) => {
+    testInfo.annotations.push({ type: 'rule', description: 'EP-05-R7 (DRAFT)' });
+    const reusable = reusablePaper((await currentBatchSemester(sharedPage)) ?? 0);
+    // eslint-disable-next-line playwright/no-skipped-test -- a real-time gate, not a disabled test
+    test.skip(reusable === undefined, 'no paper has been set a second time yet');
+    const { exam, earlierExam, earlier } = reusable!;
+    const qs = new QuestionPaperSettingReceiptsPage(sharedPage);
+    // The later exam's screen shows the earlier request, so the history has loaded when the earlier exam is opened.
+    await qs.openSemester(exam);
+    await qs.selectPaper(reusable!.paper);
+    await expect(qs.earlierRow(cycleOfSemester(earlierExam))).toHaveCount(1);
+    await qs.openSemester(earlierExam);
+    const history = sharedPage.waitForResponse((r) => r.url().includes('/api/qp-setting/history'));
+    await qs.selectPaper(earlier.paper);
+    await history;
+    await expect(qs.earlierRow(cycleOfSemester(exam)), `${cycleOfSemester(exam).name} came after ${cycleOfSemester(earlierExam).name}`).toHaveCount(0);
   });
 });

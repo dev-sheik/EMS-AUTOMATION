@@ -7,6 +7,7 @@ import { NonLetterGradeClassesPage } from '../pages/setup/NonLetterGradeClassesP
 import { FinalClassificationSchemePage } from '../pages/setup/FinalClassificationSchemePage';
 import { SemesterGradeSchemePage } from '../pages/setup/SemesterGradeSchemePage';
 import { StaffPage } from '../pages/setup/StaffPage';
+import { EntitySettingPage } from '../pages/setup/EntitySettingPage';
 import { TransferRejoinHandlingPage } from '../pages/setup/TransferRejoinHandlingPage';
 import { ExamHallsPage } from '../pages/setup/ExamHallsPage';
 import { HolidaysPage } from '../pages/setup/HolidaysPage';
@@ -33,6 +34,7 @@ type Pages = {
   examHallsPage: ExamHallsPage;
   holidaysPage: HolidaysPage;
   examSettingsPage: ExamSettingsPage;
+  entitySettingPage: EntitySettingPage;
   nominalRollPage: NominalRollPage;
   examApplicationsPage: ExamApplicationFormsPage;
   qpCodesPage: QuestionPaperCodeAssignmentPage;
@@ -55,6 +57,7 @@ export const test = base.extend<Pages>({
   examHallsPage: async ({ page }, use) => use(new ExamHallsPage(page)),
   holidaysPage: async ({ page }, use) => use(new HolidaysPage(page)),
   examSettingsPage: async ({ page }, use) => use(new ExamSettingsPage(page)),
+  entitySettingPage: async ({ page }, use) => use(new EntitySettingPage(page)),
   nominalRollPage: async ({ page }, use) => use(new NominalRollPage(page)),
   examApplicationsPage: async ({ page }, use) => use(new ExamApplicationFormsPage(page)),
   qpCodesPage: async ({ page }, use) => use(new QuestionPaperCodeAssignmentPage(page)),

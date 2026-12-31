@@ -117,6 +117,42 @@ export function temporaryQpRequest(semester: number): QpRequestData {
   };
 }
 
+/** A paper whose subject was already set for an earlier exam, with that earlier request: an arrear, or a paper the next batch writes. */
+export interface ReusablePaper {
+  exam: number;
+  paper: QpPaperData;
+  earlierExam: number;
+  earlier: QpRequestData;
+}
+
+/** The first one among the exams held so far. */
+export function reusablePaper(lastExam: number): ReusablePaper | undefined {
+  for (let exam = 2; exam <= lastExam; exam += 1) {
+    for (const { paper } of qpRequestsOfSemester(exam)) {
+      for (let earlierExam = exam - 1; earlierExam >= 1; earlierExam -= 1) {
+        const earlier = qpRequestsOfSemester(earlierExam).find((r) => r.paper.subject.code === paper.subject.code);
+        if (earlier) return { exam, paper, earlierExam, earlier };
+      }
+    }
+  }
+  return undefined;
+}
+
+/** The throw-away request made with "Use existing": the earlier setter's set again, as set B of the later exam's paper. */
+export function reusedQpRequest({ exam, paper, earlierExam, earlier }: ReusablePaper): QpRequestData {
+  const own = qpRequestsOfSemester(exam).find((r) => r.paper.qpCode === paper.qpCode) as QpRequestData;
+  return {
+    ...own,
+    setName: 'B',
+    setter: earlier.setter,
+    refNo: `COE/QPS/${cycleTag(cycleOfSemester(exam))}/REUSE-B`,
+    receivedDate: '',
+    setCount: 1,
+    usage: 'Not decided',
+    remarks: `Reused from ${cycleOfSemester(earlierExam).name}, set ${earlier.setName}`,
+  };
+}
+
 /** What the edit of the temporary request changes: it comes back and is kept in reserve. */
 export const TEMPORARY_QP_RECEIPT = { usage: 'Not used' as QpUsageLabel, remarks: 'Kept in reserve' };
 

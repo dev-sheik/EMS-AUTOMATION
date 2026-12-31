@@ -1,7 +1,7 @@
 import { BATCH_YEAR } from '../../config';
 import { ALL_STUDENTS, StudentData, batchAt, isSampled } from '../setup/students.data';
 import { AttemptCycle } from './marks-plan.data';
-import { MarkLine, SheetResult, branchNameOf, markLinesOf } from './mark-entry.data';
+import { MarkLine, SheetResult, branchNameOf, markLinesOf, outcomeOf } from './mark-entry.data';
 
 /**
  * Individual Mark Entry (RS-02): one student's registered subjects in an exam cycle, with CIA and ESE marks typed per
@@ -43,6 +43,16 @@ export const studentCard = (student: StudentData, semesterNo: number, batch: num
 /** A number as the table prints it: "–" for none. */
 export const shown = (n: number | null): string => (n === null ? '–' : String(n));
 
+/** A paper with one of its marks corrected: total, grade, grade point and result worked out again (RS-02-R5). */
+export function corrected(line: MarkLine, marks: { cia?: number; ese?: number }): MarkLine {
+  const cia = marks.cia ?? line.cia;
+  const val = marks.ese ?? line.val;
+  return { ...line, cia, val, ...outcomeOf(line.subject, cia, val) };
+}
+
+/** What a withheld paper shows: no total and no grade point, only the grade "WH". */
+export const WITHHELD_OUTCOME = { total: '–', grade: 'WH', gradePoint: '–', result: 'Withheld' } as const;
+
 /** Something typed in a mark cell that is not a mark, and the app's refusal beside it (the cell turns invalid). */
 export const NOT_A_MARK = 'X1';
 
@@ -53,6 +63,9 @@ export const INDIVIDUAL_TEXT = {
   notOnRoll: (q: string) => `No student with register or roll number "${q}" is on the nominal roll of this exam cycle.`,
   eseAboveMax: (code: string, mark: number, max: number) => `${code}: the end semester mark ${mark} is above the maximum of ${max}.`,
   ciaAboveMax: (code: string, mark: number, max: number) => `${code}: the internal mark ${mark} is above the maximum of ${max}.`,
+  /** The line above the table while results wait for Final Mark Review, and the Result column of each of them. */
+  waiting: (open: number, all: number) => `${open} of ${all} subjects are not finalized yet, so their result is not shown and they cannot be corrected here.`,
+  notFinalized: 'Not finalized',
   discard: 'Discard your unsaved changes?',
   published: 'The results of this exam cycle are published, so marks cannot be changed. Unpublish them under Setup → Result Publication first.',
   /** A roll number two students share (roll numbers restart in each branch): refused, the register number is needed (RS-02-R1). */

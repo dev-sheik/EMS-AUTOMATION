@@ -139,6 +139,13 @@ export class IndividualMarkEntryPage extends BasePage {
     await expect(this.statusSelect(s.code)).toHaveValue(l.val === 'AB' ? 'ABSENT' : 'PRESENT');
   }
 
+  /** What the server worked out for a subject: total, grade, grade point and result. */
+  async outcome(code: string): Promise<{ total: string; grade: string; gradePoint: string; result: string }> {
+    const cells = await this.rowOf(code).getByRole('cell').evaluateAll((tds) => tds.map((td) => (td.textContent ?? '').trim()));
+    const at = (h: (typeof INDIVIDUAL_HEADINGS)[number]) => cells[INDIVIDUAL_HEADINGS.indexOf(h)] ?? '';
+    return { total: at('TOT Mark'), grade: at('Grade'), gradePoint: at('GP'), result: at('Result') };
+  }
+
   /** The student's whole table against the plan, in the screen's order. */
   async expectPapers(lines: MarkLine[]): Promise<void> {
     await expect(this.dataRows).toHaveCount(lines.length);

@@ -2,6 +2,7 @@ import { Locator, Page, expect } from '@playwright/test';
 import { BATCH2022, type BranchCode } from '../../test-data/setup/programmes-branches.data';
 import { type ExpectedGradeSheet, notClearedWarning, shown } from '../../test-data/results/grade-sheet.data';
 import { BasePage } from '../BasePage';
+import { type PrintedSheet, capturePrintedSheets } from '../../utils/print';
 import { expectRows } from '../../utils/table';
 import { isSampled } from '../../test-data/setup/students.data';
 
@@ -13,10 +14,20 @@ const BRANCH_NAME: Record<BranchCode, string> = {
 /** yyyy-mm-dd as the sheet prints it: dd-mm-yyyy. */
 const dmy = (iso: string) => iso.split('-').reverse().join('-');
 
+/** A line of the issue register: one printed sheet. */
+export interface IssueRecord {
+  serialNo: string;
+  folioNo: string;
+  /** dd-mm-yyyy */
+  printed: string;
+  /** "Original", or "Duplicate of <serial>". */
+  type: string;
+}
+
 /**
  * Consolidated Grade Sheet (UG) (RS-03): pick a batch and branch, a student on the left, and the sheet as it would
- * print is previewed on the right. Read-only for this suite: printing records a numbered issue in a register that
- * cannot be undone, and opens the browser print dialog, so the Print button is only ever checked, never clicked.
+ * print is previewed on the right. Printing records a numbered issue in a register that cannot be undone, so `print`
+ * is for a throwaway copy of the database only (config: IS_THROWAWAY_DATABASE); everything else here only reads.
  */
 export class ConsolidatedGradeSheetPage extends BasePage {
   readonly path = '/results/consolidated-grade-sheet';
@@ -39,6 +50,9 @@ export class ConsolidatedGradeSheetPage extends BasePage {
   readonly duplicateBox: Locator;
   readonly folioInput: Locator;
   readonly serialInput: Locator;
+  /** Where the sheet starts on pre-printed stationery, in millimetres from the top and from the left. */
+  readonly topInput: Locator;
+  readonly leftInput: Locator;
   /** The "N registered course(s) are not cleared yet ..." warning, and the save-error box. */
   readonly alert: Locator;
 
@@ -60,6 +74,8 @@ export class ConsolidatedGradeSheetPage extends BasePage {
     this.duplicateBox = this.sheetPanel.getByRole('checkbox', { name: 'Print as duplicate', exact: true });
     this.folioInput = page.locator('#gs-folio');
     this.serialInput = page.locator('#gs-serial');
+    this.topInput = page.locator('#gs-top');
+    this.leftInput = page.locator('#gs-left');
     this.alert = this.sheetPanel.getByRole('alert');
   }
 
@@ -146,10 +162,6 @@ export class ConsolidatedGradeSheetPage extends BasePage {
     return this.sheet.getByText(title, { exact: true }).locator('xpath=preceding-sibling::div[1]').locator('img');
   }
 
-  get courseRows(): Locator {
-    return this.coursesTable.getByRole('row').filter({ has: this.page.getByRole('cell') });
-  }
-
   /**
    * The whole sheet: the student's particulars, every cleared course (the semester number only on a semester's first
    * line), the total credits, CGPA and final classification.
@@ -163,19 +175,16 @@ export class ConsolidatedGradeSheetPage extends BasePage {
     await expect(this.detail('Last appearance')).toHaveText(s.lastAppearance);
     await expect(this.detail('Medium of instruction')).toHaveText(medium);
 
-    await expect(this.courseRows).toHaveCount(s.courses.length);
-    for (const [i, c] of s.courses.entries()) {
-      const firstOfSemester = i === 0 || s.courses[i - 1]!.semesterNo !== c.semesterNo;
-      await expect(this.courseRows.nth(i).getByRole('cell'), `${s.student.name}: ${c.code}`).toHaveText([
-        firstOfSemester ? String(c.semesterNo) : '',
-        c.code,
-        c.title,
-        shown(c.credits),
-        c.grade,
-        shown(c.gradePoint),
-        c.passedOn,
-      ]);
-    }
+    // Every course of the sheet, compared as one list: asked for cell by cell, 200 students take most of ten minutes.
+    await expectRows(
+      this.coursesTable.locator('tbody > tr'),
+      (row) => row.cells.map((text) => text.replace(/\s+/g, ' ')),
+      s.courses.map((c, i) => {
+        const firstOfSemester = i === 0 || s.courses[i - 1]!.semesterNo !== c.semesterNo;
+        return [firstOfSemester ? String(c.semesterNo) : '', c.code, c.title, shown(c.credits), c.grade, shown(c.gradePoint), c.passedOn];
+      }),
+      `${s.student.name}: the courses`,
+    );
 
     await expect(this.summary('Total credits earned'), `${s.student.name}: credits`).toHaveText(shown(s.totalCredits));
     await expect(this.summary('Cumulative grade point average (CGPA)'), `${s.student.name}: CGPA`).toHaveText(shown(s.cgpa));
@@ -184,7 +193,7 @@ export class ConsolidatedGradeSheetPage extends BasePage {
 
   /**
    * Whether a sheet can be printed: a student with a course still to clear is warned and Print stays off; everyone else
-   * has no warning and Print is on. Print is only ever checked, never clicked (an issue is permanent history).
+   * has no warning and Print is on. Print is not clicked here (an issue is permanent history; see `print`).
    */
   async expectPrintable(s: ExpectedGradeSheet): Promise<void> {
     if (s.notCleared > 0) {
@@ -195,6 +204,40 @@ export class ConsolidatedGradeSheetPage extends BasePage {
       await expect(this.alert, `${s.student.name} has cleared every course`).toHaveCount(0);
       await expect(this.printButton).toBeEnabled();
     }
+  }
+
+  /* ---------- printing (a throwaway database only) ---------- */
+
+  /** The serial number of the student's last printed sheet, as the list shows it ('' when none was printed). */
+  async lastSerial(registerNo: string): Promise<string> {
+    return (await this.rowOf(registerNo).getByRole('cell').nth(5).innerText()).trim();
+  }
+
+  /** The serial number the next print gets when the box is left empty. */
+  async nextSerial(): Promise<string> {
+    return (await this.serialInput.getAttribute('placeholder')) ?? '';
+  }
+
+  /** The student's issue register, newest first. It is folded away on screen, so it is read as it is in the page. */
+  async issues(): Promise<IssueRecord[]> {
+    const rows = await this.sheetPanel.locator('details tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.children].map((td) => (td.textContent ?? '').trim())));
+    return rows.map(([serialNo = '', folioNo = '', printed = '', type = '']) => ({ serialNo, folioNo, printed, type }));
+  }
+
+  /** Presses Print (or Print duplicate) for the student on screen and returns the sheet of paper. This is recorded for good. */
+  async print(): Promise<PrintedSheet> {
+    const sheets = await capturePrintedSheets(this.page, async () => {
+      expect((await this.pressPrint()).ok(), 'the sheet must be printed').toBe(true);
+    });
+    expect(sheets).toHaveLength(1);
+    return sheets[0] as PrintedSheet;
+  }
+
+  /** Presses Print and returns the server's answer, for a print that may be refused. */
+  async pressPrint() {
+    const answer = this.page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/grade-sheets/issue'));
+    await this.printButton.click();
+    return answer;
   }
 
   /**
